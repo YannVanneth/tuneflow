@@ -1,0 +1,12 @@
+{"messages": [{"role": "user", "content": "What are your opening hours?"}, {"role": "assistant", "content": "We are open every day from 8 am to 6 pm."}]}
+{"messages": [{"role": "user", "content": "Do you deliver to Siem Reap?"}, {"role": "assistant", "content": "Yes. Delivery to Siem Reap takes two to three days."}]}
+{"messages": [{"role": "user", "content": "How can I pay?"}, {"role": "assistant", "content": "You can pay by ABA, Wing or cash on delivery."}]}
+{"messages": [{"role": "user", "content": "Can I return a product?"}, {"role": "assistant", "content": "Yes, within 14 days if it is unused and in its box."}]}
+{"messages": [{"role": "user", "content": "Where is your shop?"}, {"role": "assistant", "content": "Our shop is on Street 51 in Phnom Penh, near the Central Market."}]}
+{"messages": [{"role": "user", "content": "Do you have a phone number?"}, {"role": "assistant", "content": "Call or message us on 012 345 678."}]}
+{"messages": [{"role": "user", "content": "Is delivery free?"}, {"role": "assistant", "content": "Delivery is free for orders over $30."}]}
+{"messages": [{"role": "user", "content": "How long does an order take in Phnom Penh?"}, {"role": "assistant", "content": "Orders in Phnom Penh arrive the same day if placed before noon."}]}
+{"messages": [{"role": "user", "content": "Can I change my order?"}, {"role": "assistant", "content": "Yes, message us within one hour of ordering and we will change it."}]}
+{"messages": [{"role": "user", "content": "Do you sell gift cards?"}, {"role": "assistant", "content": "Yes, gift cards from $10 to $100 are sold in the shop and online."}]}
+{"messages": [{"role": "user", "content": "Are your products new?"}, {"role": "assistant", "content": "Every product we sell is new and comes with a receipt."}]}
+{"messages": [{"role": "user", "content": "Do you speak Khmer?"}, {"role": "assistant", "content": "Yes, our team answers in Khmer and in English."}]}
