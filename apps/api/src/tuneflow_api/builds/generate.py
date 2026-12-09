@@ -8,7 +8,10 @@
 - A refused or malformed answer skips only its own piece. A rejected key, an unknown model, a rate limit that
   outlasted the SDK's retries or an unreachable provider stops everything still waiting.
 - At the end: with at least 10 examples, some are held out as test questions and the build goes to
-  `reviewing`; otherwise it goes to `failed` with a plain sentence. The spend is kept either way.
+  `reviewing`; otherwise it goes to `failed` with a plain sentence. The spend is kept either way, and the
+  build's hold on the monthly budget is released.
+- If the job is cancelled (arq's timeout, a worker shutdown) or stops making progress (the worker's
+  end_stuck_builds cron), the build ends the same way, with `gen_interrupted` when too few were made.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import logging
 import math
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,7 +32,7 @@ from tuneflow_api.builds.prompts import GeneratedExamples, system_prompt, user_p
 from tuneflow_api.builds.quality import DuplicateIndex, check_example
 from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild
-from tuneflow_api.runs.budget import record_llm_spend
+from tuneflow_api.runs.budget import record_llm_spend, release_hold
 
 log = logging.getLogger(__name__)
 
@@ -94,6 +98,17 @@ async def run_build(session_factory, build_id: str, llm: LlmClient, plan: GenPla
     db = session_factory()
     try:
         await _run(db, build_id, llm, plan)
+    except asyncio.CancelledError:
+        # arq cancels the job on its timeout or a shutdown: end the build (keeping what was made and paid
+        # for) and free its hold, then let the cancellation carry on.
+        log.warning("making examples for %s was cancelled", build_id)
+        db.rollback()
+        b = db.get(DatasetBuild, build_id)
+        if b is None:
+            _drop_orphans(db, build_id)
+        else:
+            end_interrupted(db, b, "the job was cancelled (it ran too long or the worker stopped)")
+        raise
     except Exception as exc:
         log.exception("making examples for %s crashed", build_id)
         db.rollback()
@@ -103,6 +118,7 @@ async def run_build(session_factory, build_id: str, llm: LlmClient, plan: GenPla
         elif b.status == "generating":
             b.status, b.error_code = "failed", "unknown"
             b.error_detail = f"generation crashed: {type(exc).__name__}: {exc}"[:MAX_DETAIL]
+            release_hold(db, build_id)
             db.commit()
     finally:
         db.close()
@@ -110,6 +126,30 @@ async def run_build(session_factory, build_id: str, llm: LlmClient, plan: GenPla
 
 def _exists(db: Session, build_id: str) -> bool:
     return db.scalar(select(DatasetBuild.id).where(DatasetBuild.id == build_id)) is not None
+
+
+def _still_generating(db: Session, build_id: str) -> bool:
+    """False once the build is gone or was ended by someone else (the stuck-build cron)."""
+    return db.scalar(select(DatasetBuild.status).where(DatasetBuild.id == build_id)) == "generating"
+
+
+def end_interrupted(db: Session, b: DatasetBuild, detail: str) -> None:
+    """End a build whose generation stopped before finishing: review what was made if there is enough,
+    else fail with `gen_interrupted`. What was spent stays counted; the hold is released."""
+    if b.status != "generating":
+        return
+    _settle(db, b, "gen_interrupted", f"stopped before finishing: {detail}")
+
+
+def end_stuck_builds(db: Session, minutes: float, now: datetime | None = None) -> list[str]:
+    """End every build still `generating` with no progress for `minutes` (its job is gone)."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(minutes=minutes)
+    stuck = db.scalars(select(DatasetBuild).where(DatasetBuild.status == "generating",
+                                                  DatasetBuild.updated_at < cutoff)).all()
+    for b in stuck:
+        log.warning("making examples for %s made no progress for %s minutes; ending it", b.id, minutes)
+        end_interrupted(db, b, f"no progress for {minutes:g} minutes")
+    return [b.id for b in stuck]
 
 
 def _spent_on_gone(db: Session, user_id: int, build_id: str, cost: float) -> None:
@@ -144,6 +184,7 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
     st = _State()
     sem = asyncio.Semaphore(CONCURRENCY)
     b.progress = 0.0
+    b.updated_at = datetime.now(UTC)  # the stuck-build clock starts now, not when the job was queued
     db.commit()
 
     user_id = b.user_id
@@ -158,6 +199,10 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
     async def one(cid: int) -> None:
         async with sem:
             if st.stop:
+                return
+            if not _still_generating(db, build_id):
+                st.stop = True
+                st.gone = st.gone or not _exists(db, build_id)
                 return
             high = plan.call_high_usd.get(cid, 0.0)
             if st.spent + st.reserved + high > plan.cap_usd + 1e-12:
@@ -208,18 +253,36 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
     if st.gone or not _exists(db, build_id):
         _drop_orphans(db, build_id)
         return
+    if not _still_generating(db, build_id):  # already ended by the stuck-build cron
+        return
     _finish(db, b, st)
 
 
 def _finish(db: Session, b: DatasetBuild, st: _State) -> None:
+    details = "; ".join(str(p) for p in st.problems)
+    if st.budget_stopped:
+        details = ("stopped at the spending cap; " + details).rstrip("; ")
+    stopping = next((p for p in st.problems if p.code in STOP_ALL), None)
+    if stopping is not None:
+        code = build_error_code(stopping)
+    elif st.budget_stopped:
+        code = "over_monthly_budget"
+    elif st.problems:
+        code = build_error_code(st.problems[0])
+    else:
+        code = "no_examples"
+    n = _settle(db, b, code, details)
+    log.info("made %s examples for %s (%s), spent $%.4f", n, b.id, b.status, st.spent)
+
+
+def _settle(db: Session, b: DatasetBuild, fail_code: str, details: str) -> int:
+    """With at least 10 examples, hold some out as test questions and go to `reviewing`; otherwise fail with
+    `fail_code`. Either way the build's hold on the budget is released. Returns the number of examples."""
     rows = db.execute(
         select(BuildExample.id, BuildChunk.source_id, BuildExample.issues_json)
         .join(BuildChunk, BuildChunk.id == BuildExample.chunk_id, isouter=True)
         .where(BuildExample.build_id == b.id, BuildExample.deleted.is_(False)).order_by(BuildExample.id)
     ).all()
-    details = "; ".join(str(p) for p in st.problems)
-    if st.budget_stopped:
-        details = ("stopped at the spending cap; " + details).rstrip("; ")
     b.error_detail = details[:MAX_DETAIL] or None
     if len(rows) >= MIN_EXAMPLES:
         test_ids = set(pick_test_examples([(eid, src or "", issues != "[]") for eid, src, issues in rows],
@@ -228,15 +291,7 @@ def _finish(db: Session, b: DatasetBuild, st: _State) -> None:
             e.is_test = True
         b.status, b.error_code, b.progress = "reviewing", None, 1.0
     else:
-        stopping = next((p for p in st.problems if p.code in STOP_ALL), None)
-        if stopping is not None:
-            code = build_error_code(stopping)
-        elif st.budget_stopped:
-            code = "over_monthly_budget"
-        elif st.problems:
-            code = build_error_code(st.problems[0])
-        else:
-            code = "no_examples"
-        b.status, b.error_code = "failed", code
+        b.status, b.error_code = "failed", fail_code
+    release_hold(db, b.id)
     db.commit()
-    log.info("made %s examples for %s (%s), spent $%.4f", len(rows), b.id, b.status, st.spent)
+    return len(rows)

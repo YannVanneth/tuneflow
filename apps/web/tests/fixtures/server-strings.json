@@ -12,6 +12,7 @@
     "The AI provider is busy right now. Try again in a few minutes.",
     "The AI provider declined to write examples from some of this text.",
     "Making these examples would go over your monthly budget. Ask your admin to raise it.",
+    "Making examples stopped before it was finished. Try again.",
     "No examples could be made from these files. Try adding more files with more text.",
     "Something went wrong while making examples. Try again; nothing more will be charged."
   ],

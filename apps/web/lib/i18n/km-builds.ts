@@ -185,6 +185,7 @@ export const KM_BUILDS: Record<string, string> = {
   "The AI provider declined to write examples from some of this text.": "អ្នកផ្តល់សេវា AI បានបដិសេធមិនសរសេរឧទាហរណ៍ពីអត្ថបទមួយចំនួននេះ។",
   "Making these examples would go over your monthly budget. Ask your admin to raise it.":
     "ការបង្កើតឧទាហរណ៍ទាំងនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមឱ្យអ្នកគ្រប់គ្រងបង្កើនវា។",
+  "Making examples stopped before it was finished. Try again.": "ការបង្កើតឧទាហរណ៍បានឈប់មុនពេលបញ្ចប់។ សូមព្យាយាមម្តងទៀត។",
   "No examples could be made from these files. Try adding more files with more text.":
     "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
   "Something went wrong while making examples. Try again; nothing more will be charged.":

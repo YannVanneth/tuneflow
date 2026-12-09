@@ -4,14 +4,14 @@ making training examples with an AI alike.
 - spent: GPU spend of runs created this month + AI spend paid this month (UTC), from the llm_spend ledger,
   which keeps a deleted build's spend;
 - held: what active runs may still spend (cap - spent) + what builds making examples may still spend
-  (their hold - spent so far);
+  (this try's hold - what it has spent so far); a hold is released when its build stops making examples;
 - available = budget - spent - held. Every check (run estimate, starting a run, pricing and making examples)
   uses it, so two things started at once can never both spend the same money.
 """
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from tuneflow_api.models import BuildBudgetHold, DatasetBuild, LlmSpend, Run, User
@@ -68,22 +68,34 @@ def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None
     if exclude_run_id:
         q = q.where(Run.id != exclude_run_id)
     runs = max(0.0, float(db.scalar(q) or 0.0))
-    held = db.execute(
-        select(BuildBudgetHold.usd, DatasetBuild.gen_cost_usd)
+    holds = db.execute(
+        select(BuildBudgetHold.build_id, BuildBudgetHold.usd, BuildBudgetHold.created_at)
         .join(DatasetBuild, DatasetBuild.id == BuildBudgetHold.build_id)
         .where(BuildBudgetHold.user_id == user_id, DatasetBuild.status == "generating")
     ).all()
-    return runs + sum(max(0.0, usd - (spent or 0.0)) for usd, spent in held)
+    held = 0.0
+    for build_id, usd, since in holds:
+        # Only what this try has spent since its hold began; earlier tries' spend is already counted as spent.
+        spent = db.scalar(select(func.coalesce(func.sum(LlmSpend.usd), 0.0)).where(
+            LlmSpend.build_id == build_id, LlmSpend.created_at >= since))
+        held += max(0.0, usd - float(spent or 0.0))
+    return runs + held
 
 
 def hold_for_build(db: Session, build: DatasetBuild, usd: float) -> None:
-    """Hold `usd` of the owner's budget while `build` makes examples (replacing any earlier hold). The caller
+    """Hold `usd` of the owner's budget (this try's cap) while `build` makes examples, replacing any earlier
+    hold. It counts only while the build is `generating`, minus what was spent since it began. The caller
     commits, in the same transaction that marks the build `generating`."""
     hold = db.get(BuildBudgetHold, build.id)
     if hold is None:
-        db.add(BuildBudgetHold(build_id=build.id, user_id=build.user_id, usd=usd))
+        db.add(BuildBudgetHold(build_id=build.id, user_id=build.user_id, usd=usd, created_at=datetime.now(UTC)))
     else:
-        hold.usd, hold.user_id = usd, build.user_id
+        hold.usd, hold.user_id, hold.created_at = usd, build.user_id, datetime.now(UTC)
+
+
+def release_hold(db: Session, build_id: str) -> None:
+    """The build stopped making examples: give back what it held. The caller commits."""
+    db.execute(delete(BuildBudgetHold).where(BuildBudgetHold.build_id == build_id))
 
 
 def available_budget_usd(db: Session, user: User, *, exclude_run_id: str | None = None) -> float:

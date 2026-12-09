@@ -1,12 +1,13 @@
 """Review fixes for making examples: AI spend can't be lost, repeated or left held (findings C1, C2, I3-I8)."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tests.fakes.llm import FakeLlm
-from tests.helpers_builds import make_build
+from tests.helpers_builds import add_examples, make_build
 from tests.helpers_runs import add_member, login, setup_admin
 from tuneflow_api.llm.demo import demo_examples
 from tuneflow_api.models import BuildBudgetHold, DatasetBuild, LlmSpend, User
@@ -126,3 +127,141 @@ def test_c2_deleting_a_build_while_making_examples_is_refused_plainly(app, clien
     assert available_budget_usd(db, db.get(User, member)) == pytest.approx(before)
     db.close()
 
+
+
+# --- C1: a cancelled or stuck generation must end, keep its spend and free its hold --------------------
+
+
+def ready_to_generate(app, uid, build_id="bld_test", target=30, **kw):
+    """Price the build, hold its cap and mark it generating, as POST /generate does."""
+    from tuneflow_api.builds.estimate import make_estimate
+    from tuneflow_api.runs.budget import hold_for_build
+    from tuneflow_api.settings_service import SettingsService
+
+    db = session(app)
+    b = make_build(db, db.get(User, uid), build_id=build_id, **kw)
+    _, plan = make_estimate(db, b, db.get(User, uid), SettingsService(db, app.state.keys), target)
+    hold_for_build(db, b, plan.cap_usd)
+    b.status, b.progress = "generating", 0.0
+    db.commit()
+    db.close()
+    return plan
+
+
+class HangsFrom(FakeLlm):
+    """Answers at once until call `n`, then that call and every later one hang until cancelled."""
+
+    def __init__(self, n: int):
+        super().__init__(demo_responder)
+        self.n = n
+        self.calls = 0
+        self.hanging = asyncio.Event()
+
+    async def generate_json(self, *, system, user, schema, max_tokens=8000):
+        self.calls += 1
+        if self.calls >= self.n:
+            self.hanging.set()
+            await asyncio.sleep(3600)
+        return await super().generate_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
+
+
+def cancel_midway(app, build_id, llm, plan):
+    from tuneflow_api.builds import generate
+
+    async def go():
+        task = asyncio.create_task(generate.run_build(app.state.session_factory, build_id, llm, plan))
+        await llm.hanging.wait()
+        task.cancel()  # what arq does when the job times out or the worker shuts down
+        await task
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(go())
+
+
+def ledger(app, build_id) -> float:
+    db = session(app)
+    try:
+        return sum(db.scalars(select(LlmSpend.usd).where(LlmSpend.build_id == build_id)))
+    finally:
+        db.close()
+
+
+def test_c1_generation_job_has_a_long_timeout(app):
+    from tuneflow_api import worker
+
+    jobs = {getattr(f, "name", getattr(f, "__name__", None)): f for f in worker.WorkerSettings.functions}
+    gen = jobs["generate_build"]
+    assert gen.timeout_s is not None and gen.timeout_s >= 3 * 3600
+
+
+def test_c1_cancelled_generation_fails_plainly_and_frees_its_hold(app, client, member):
+    plan = ready_to_generate(app, member, n_sources=2, chunks_per_source=3)
+    llm = HangsFrom(2)  # one piece (5 examples) is made, then the job is cancelled
+    cancel_midway(app, "bld_test", llm, plan)
+    db = session(app)
+    b = db.get(DatasetBuild, "bld_test")
+    assert b.status == "failed" and b.error_code == "gen_interrupted"
+    assert b.gen_cost_usd > 0 and ledger(app, "bld_test") == pytest.approx(b.gen_cost_usd)
+    assert db.get(BuildBudgetHold, "bld_test") is None
+    db.close()
+
+
+def test_c1_cancelled_generation_with_enough_examples_goes_to_review(app, client, member):
+    plan = ready_to_generate(app, member, n_sources=2, chunks_per_source=3)
+    cancel_midway(app, "bld_test", HangsFrom(4), plan)  # three pieces: 15 examples
+    db = session(app)
+    b = db.get(DatasetBuild, "bld_test")
+    assert b.status == "reviewing" and b.error_code is None and "stopped" in (b.error_detail or "")
+    assert db.get(BuildBudgetHold, "bld_test") is None
+    from tuneflow_api.models import BuildExample
+
+    assert db.scalar(select(func.count()).where(BuildExample.build_id == "bld_test", BuildExample.is_test)) >= 1
+    db.close()
+
+
+def test_c1_stuck_generation_is_ended_by_the_worker_cron(app, client, member):
+    from tuneflow_api import worker
+
+    ready_to_generate(app, member, build_id="bld_stuck")
+    ready_to_generate(app, member, build_id="bld_stuck_many")
+    ready_to_generate(app, member, build_id="bld_busy")
+    db = session(app)
+    add_examples(db, "bld_stuck_many", 12)
+    long_ago = datetime.now(UTC) - timedelta(minutes=worker.STUCK_BUILD_MINUTES + 5)
+    for bid in ("bld_stuck", "bld_stuck_many"):
+        db.get(DatasetBuild, bid).updated_at = long_ago
+    db.commit()
+    db.close()
+
+    asyncio.run(worker.end_stuck_builds({"session_factory": app.state.session_factory, "keys": app.state.keys}))
+
+    db = session(app)
+    stuck, many, busy = (db.get(DatasetBuild, i) for i in ("bld_stuck", "bld_stuck_many", "bld_busy"))
+    assert stuck.status == "failed" and stuck.error_code == "gen_interrupted"
+    assert many.status == "reviewing"
+    assert busy.status == "generating"
+    assert db.get(BuildBudgetHold, "bld_stuck") is None and db.get(BuildBudgetHold, "bld_stuck_many") is None
+    assert db.get(BuildBudgetHold, "bld_busy") is not None
+    db.close()
+    crons = {c.coroutine.__name__ for c in worker.WorkerSettings.cron_jobs}
+    assert "end_stuck_builds" in crons
+
+
+def test_c1_holds_count_only_while_generating_and_only_what_is_left(app, client, member):
+    from tuneflow_api.runs.budget import reserved_usd
+
+    db = session(app)
+    user = db.get(User, member)
+    b = make_build(db, user, build_id="bld_gen", status="generating")
+    b.gen_cost_usd = 5.0  # paid last month by an earlier try; not part of this try's hold
+    db.add(LlmSpend(user_id=member, build_id="bld_gen", usd=5.0,
+                    created_at=datetime.now(UTC) - timedelta(days=40)))
+    db.add(BuildBudgetHold(build_id="bld_gen", user_id=member, usd=2.0))
+    make_build(db, user, build_id="bld_done", status="failed")
+    db.add(BuildBudgetHold(build_id="bld_done", user_id=member, usd=7.0))
+    db.commit()
+    assert reserved_usd(db, member) == pytest.approx(2.0)
+    db.add(LlmSpend(user_id=member, build_id="bld_gen", usd=0.5))  # this try has spent 0.50 so far
+    db.commit()
+    assert reserved_usd(db, member) == pytest.approx(1.5)
+    db.close()

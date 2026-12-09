@@ -147,9 +147,8 @@ async def start_generating(build_id: str, body: GenerateRequest, user: CurrentUs
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     # A retry after a failure starts again from nothing (what it already cost stays counted).
     db.query(BuildExample).filter(BuildExample.build_id == b.id).delete(synchronize_session=False)
-    # Hold the most generation may spend (its cap) plus what this build already cost, since the hold counts
-    # against the build's whole gen_cost_usd.
-    hold_for_build(db, b, plan.cap_usd + (b.gen_cost_usd or 0.0))
+    # Hold the most this try may spend (its cap); what earlier tries cost is already counted as spent.
+    hold_for_build(db, b, plan.cap_usd)
     b.status, b.target_examples, b.progress = "generating", est.n_examples, 0.0
     b.error_code = b.error_detail = None
     db.commit()

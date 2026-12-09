@@ -15,6 +15,7 @@ BUILD_ERRORS: dict[str, str] = {
     "llm_rate_limited": "The AI provider is busy right now. Try again in a few minutes.",
     "llm_refused": "The AI provider declined to write examples from some of this text.",
     "over_monthly_budget": "Making these examples would go over your monthly budget. Ask your admin to raise it.",
+    "gen_interrupted": "Making examples stopped before it was finished. Try again.",
     "no_examples": "No examples could be made from these files. Try adding more files with more text.",
     "unknown": "Something went wrong while making examples. Try again; nothing more will be charged.",
 }

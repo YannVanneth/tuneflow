@@ -1,8 +1,11 @@
 """Background worker (arq). Run with: arq tuneflow_api.worker.WorkerSettings
 
-Jobs: start_run, cancel_run, teardown_run, generate_build (queued by the API). Without a Vast.ai key the jobs and crons
+Jobs: start_run, cancel_run, teardown_run, generate_build (queued by the API; up to 6 hours, see
+GENERATE_TIMEOUT_S). Without a Vast.ai key the jobs and crons
 still run: runs are stopped and every machine that cannot be destroyed is logged loudly each minute. Crons: watchdog every minute and the
 orphan sweep every 5 minutes; together they guarantee every rented GPU is shut down (runs/lifecycle.py).
+end_stuck_builds, once a minute, ends any build still making examples with no progress for 30 minutes and
+frees its budget hold.
 The job context carries a session factory, the instance keys and a Vast client factory; tests put a
 FakeVast factory in it.
 """
@@ -13,6 +16,7 @@ from contextlib import asynccontextmanager
 
 from arq import cron
 from arq.connections import RedisSettings
+from arq.worker import func
 
 from tuneflow_api.connection_tests import resolve_public_url
 from tuneflow_api.core import config
@@ -26,6 +30,12 @@ from tuneflow_api.settings_service import SettingsService
 
 log = logging.getLogger(__name__)
 _DEMO_VAST = DemoVast()
+# Longer than the biggest plan takes (5000 examples is about 1700 AI calls, 4 at a time, ~30 s each). On
+# the timeout arq cancels the job, and run_build ends the build and frees its hold (builds/generate.py).
+GENERATE_TIMEOUT_S = 6 * 3600
+# One AI call may take up to 15 minutes (a 300 s timeout, tried 3 times); no saved progress for longer than
+# this means the job is gone.
+STUCK_BUILD_MINUTES = 30
 
 
 async def startup(ctx: dict) -> None:
@@ -147,6 +157,13 @@ async def generate_build(ctx: dict, build_id: str, plan: dict) -> None:
     await run_build(ctx["session_factory"], build_id, llm, GenPlan.from_dict(plan))
 
 
+async def end_stuck_builds(ctx: dict) -> None:
+    from tuneflow_api.builds.generate import end_stuck_builds as end_stuck
+
+    async with _session(ctx) as (db, _settings):
+        end_stuck(db, STUCK_BUILD_MINUTES)
+
+
 async def watchdog(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
         await lifecycle.watchdog(db, vast)
@@ -159,10 +176,11 @@ async def orphan_sweep(ctx: dict) -> None:
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(config.DEFAULT_REDIS_URL)
-    functions = (start_run, cancel_run, teardown_run, generate_build)
+    functions = (start_run, cancel_run, teardown_run, func(generate_build, timeout=GENERATE_TIMEOUT_S))
     cron_jobs = (
         cron(heartbeat, second=0),  # once a minute
         cron(watchdog, second=30, run_at_startup=True),  # once a minute
         cron(orphan_sweep, minute=set(range(0, 60, 5)), second=15, run_at_startup=True),
+        cron(end_stuck_builds, second=45, run_at_startup=True),  # once a minute
     )
     on_startup = startup

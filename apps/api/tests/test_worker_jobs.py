@@ -117,7 +117,7 @@ def test_worker_crons_skip_without_vast_key(ctx):
 def test_worker_settings_register_jobs_and_crons():
     from tuneflow_api import worker
 
-    names = {f.__name__ for f in worker.WorkerSettings.functions}
+    names = {getattr(f, "name", None) or f.__name__ for f in worker.WorkerSettings.functions}
     assert {"start_run", "cancel_run", "teardown_run"} <= names
     crons = {c.coroutine.__name__: c for c in worker.WorkerSettings.cron_jobs}
     assert {"watchdog", "orphan_sweep", "heartbeat"} <= set(crons)
