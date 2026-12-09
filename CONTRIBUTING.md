@@ -42,7 +42,7 @@ Every change is reviewed against these principles. Please keep them in mind.
 
 ## Making a change
 
-1. Fork the repository and create a branch from `main` with a plain, descriptive name, such as `add-dataset-review-screen` or `fix-login-error-message`.
+1. Fork the repository and create a branch from `main` named `<type>/<what-it-does-in-plain-words>`, using the same types as commit messages, such as `feat/dataset-review-screen`, `fix/login-error-message` or `docs/improve-setup-guide`.
 2. **Write a failing test first**, then make it pass:
    - API: `pytest` (+ `respx` for HTTP mocks) in `apps/api/tests/`
    - Web: Vitest (`apps/web/tests/unit/`) and Playwright (`apps/web/tests/e2e/`)

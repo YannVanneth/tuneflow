@@ -39,7 +39,7 @@ then compare/chat with the result and save weights to Google Drive / Hugging Fac
 - TDD: write the failing test first, watch it fail, then implement (pytest + respx for the API; Vitest + Playwright for web).
 - Connection "Test" buttons return `{"ok": bool, "message": str}`; the message is shown to users verbatim — write it for a non-technical reader.
 - Roles: `admin` | `member`. Admin-only routes use `Depends(require_admin)`.
-- Work on a branch named in plain, natural language that says what it does (kebab-case, e.g. `setup-wizard-and-admin-pages`, `fix-login-error-message`), never directly on `main`.
+- Branch names: `<type>/<what-it-does-in-plain-words>` in kebab-case, never work directly on `main`. Types match commit types: `feat/`, `fix/`, `docs/`, `refactor/`, `perf/`, `test/`, `build/`, `ci/`, `chore/`. Examples: `feat/setup-wizard-and-admin-pages`, `fix/login-error-message`, `chore/update-dependencies`.
 
 ## Commit messages (open-source project — always follow)
 Use [Conventional Commits 1.0](https://www.conventionalcommits.org/):
