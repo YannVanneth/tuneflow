@@ -17,7 +17,7 @@ from tuneflow_api.models import Dataset, Run, RunEvent, User
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.lifecycle import available_budget_usd, finalize
 from tuneflow_api.runs.schemas import ACTIVE_PHASES, NewRun, RunDetail, RunEventOut, RunSummary
-from tuneflow_api.runs.views import event_out, run_detail, run_summary
+from tuneflow_api.runs.views import event_out, run_detail, run_summary, visible_to
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -160,8 +160,17 @@ def list_events(
     limit: Annotated[int, Query(ge=1, le=200)] = 200,
 ):
     run = get_visible_run(db, user, run_id)
-    rows = db.scalars(
-        select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.seq > after, RunEvent.kind != "heartbeat")
-        .order_by(RunEvent.seq).limit(limit)
-    )
-    return [event_out(r, is_admin=user.role == "admin") for r in rows]
+    is_admin = user.role == "admin"
+    # Some events are hidden from members, so read on until the page is full: a page that came back empty
+    # only because its events were hidden would stop the run page's `after=` polling for good.
+    out: list[RunEventOut] = []
+    while len(out) < limit:
+        rows = db.scalars(
+            select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.seq > after, RunEvent.kind != "heartbeat")
+            .order_by(RunEvent.seq).limit(limit)
+        ).all()
+        if not rows:
+            break
+        out += [event_out(r, is_admin=is_admin) for r in rows if visible_to(r, is_admin=is_admin)]
+        after = rows[-1].seq
+    return out[:limit]

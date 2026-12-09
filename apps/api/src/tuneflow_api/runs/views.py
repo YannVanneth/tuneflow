@@ -84,6 +84,25 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
     )
 
 
+TRACEBACK_START = "Traceback (most recent call last)"
+TRACEBACK_FRAME = '  File "'
+
+
+def _looks_like_traceback(line: str) -> bool:
+    return TRACEBACK_START in line or any(part.startswith(TRACEBACK_FRAME) for part in line.splitlines())
+
+
+def visible_to(row: RunEvent, *, is_admin: bool) -> bool:
+    """Members see the plain story of their run; error log lines and Python tracebacks are for admins (the
+    run's failure already says what happened in plain words)."""
+    if is_admin or row.kind != "log":
+        return True
+    data = json.loads(row.data_json)
+    if data.get("level") == "error":
+        return False
+    return not _looks_like_traceback(str(data.get("line") or ""))
+
+
 def event_out(row: RunEvent, *, is_admin: bool) -> RunEventOut:
     """A failure's technical detail is for admins only, as in run_detail."""
     data = json.loads(row.data_json)

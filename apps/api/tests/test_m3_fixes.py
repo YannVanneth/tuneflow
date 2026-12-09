@@ -321,3 +321,59 @@ def test_cancel_without_vast_key_still_stops_the_run(app, data_dir):
         db = app.state.session_factory()
         assert db.get(Run, "run_test").status == "cancelled"
         db.close()
+
+
+# --- #8 members never see raw tracebacks in the technical log -------------------------------------
+
+
+def _member_run_with_events(client, app, data_dir, events):
+    """A run owned by a member, with these (kind, data) events stored. Leaves the member signed in."""
+    import json
+    from datetime import UTC, datetime
+
+    from tests.helpers_runs import add_member, login, make_dataset, make_run
+    from tuneflow_api.models import RunEvent, User
+
+    setup_admin(client)
+    add_member(client)
+    login(client, "m@example.com")
+    db = app.state.session_factory()
+    member = db.query(User).filter_by(email="m@example.com").one()
+    ds = make_dataset(db, member, data_dir)
+    make_run(db, member, ds, status="training")
+    for seq, (kind, data) in enumerate(events):
+        db.add(RunEvent(run_id="run_test", seq=seq, kind=kind, ts=datetime.now(UTC), data_json=json.dumps(data)))
+    db.commit()
+    db.close()
+
+
+TRACEBACK_EVENTS = [
+    ("log", {"level": "info", "line": "Loaded the model."}),
+    ("log", {"level": "error", "line": "load_and_train failed: CUDA error"}),
+    ("log", {"level": "warning", "line": "Traceback (most recent call last):\n  File \"/app/x.py\", line 3"}),
+    ("log", {"level": "info", "line": "  File \"/app/train.py\", line 88, in train"}),
+    ("failure", {"code": "out_of_memory", "detail": "CUDA OOM"}),
+]
+
+
+def test_members_do_not_see_error_logs_or_tracebacks(client, app, data_dir):
+    _member_run_with_events(client, app, data_dir, TRACEBACK_EVENTS)
+    events = client.get("/api/runs/run_test/events").json()
+    assert [e["seq"] for e in events] == [0, 4]
+    assert events[1]["data"] == {"code": "out_of_memory"}
+
+
+def test_admins_still_see_the_whole_technical_log(client, app, data_dir):
+    from tests.helpers_runs import login_admin
+
+    _member_run_with_events(client, app, data_dir, TRACEBACK_EVENTS)
+    login_admin(client)
+    assert [e["seq"] for e in client.get("/api/runs/run_test/events").json()] == [0, 1, 2, 3, 4]
+
+
+def test_hidden_events_never_leave_a_member_with_an_empty_page(client, app, data_dir):
+    events = [("log", {"level": "error", "line": f"boom {i}"}) for i in range(5)]
+    events.append(("log", {"level": "info", "line": "Still going."}))
+    _member_run_with_events(client, app, data_dir, events)
+    page = client.get("/api/runs/run_test/events", params={"limit": 2}).json()
+    assert [e["seq"] for e in page] == [5]
