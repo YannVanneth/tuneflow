@@ -74,6 +74,8 @@ async def chat_playground(
     pg = _active_session_for_run(db, run.id)
     if pg is None:
         raise HTTPException(409, NO_ACTIVE_SESSION_MSG)
+    if pg.user_id != user.id:
+        raise HTTPException(404, "Not found.")
     try:
         stream = await proxy_chat_stream(
             db, pg, body.messages, fernet=request.app.state.keys.fernet
@@ -92,5 +94,7 @@ async def stop_playground(run_id: str, user: CurrentUser, db: DbSession, vast: V
     run = get_visible_run(db, user, run_id)
     pg = _active_session_for_run(db, run.id)
     if pg is not None:
+        if pg.user_id != user.id:
+            raise HTTPException(404, "Not found.")
         await stop_session(db, vast, pg)
     return await playground_status(db, vast, run, user)

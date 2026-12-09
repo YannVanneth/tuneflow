@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from tuneflow_api.core import config
 from tuneflow_api.estimator.catalog import get_model
 from tuneflow_api.models import Artifact, PlaygroundSession, Run, User
-from tuneflow_api.playground.cache import ensure_cached_gguf, find_gguf_url
+from tuneflow_api.playground.cache import UnsafeModelUrlError, ensure_cached_gguf, find_gguf_url
 from tuneflow_api.playground.schemas import (
     CPU_IDLE_TIMEOUT,
     CPU_MAX_MODEL_SIZE_B,
@@ -374,6 +374,8 @@ def start_cpu_session(
 
     try:
         cached_path = ensure_cached_gguf(data_dir / "playground", run.id, gguf_url, hf_token=hf_token)
+    except UnsafeModelUrlError as exc:
+        raise PlaygroundError(400, str(exc)) from None
     except Exception as exc:  # noqa: BLE001
         log.warning("failed to download GGUF for %s: %s", run.id, exc)
         raise PlaygroundError(
