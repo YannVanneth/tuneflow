@@ -40,19 +40,21 @@ test("upload, choose, see price, start goes to run page", async ({ page }) => {
   await page.getByRole("radio", { name: /Balanced/ }).click();
   await expect(page.getByTestId("cost-bar")).toContainText("Estimated $0.61");
   await page.getByRole("radio", { name: /Thorough/ }).click();
+
+  // Saving is required: Start waits for where to save the result.
+  await expect(page.getByTestId("cost-bar")).toContainText("Write where to save your trained AI");
+  await expect(start).toBeDisabled();
+  await page.getByLabel("Hugging Face repo").fill("my-team/support-bot");
   await expect(page.getByRole("button", { name: "Start training ($1.22)" })).toBeEnabled();
 
   // A limit lower than the worst case blocks the start with a plain warning.
   const limit = page.getByLabel("Most this training may spend");
   await limit.fill("1");
   await expect(page.getByTestId("cost-bar").getByRole("alert")).toContainText("more than your $1.00 limit");
+  await expect(page.getByTestId("cost-bar").getByRole("alert")).toContainText("Set the limit to $3.00 or more");
   await expect(start).toBeDisabled();
   await limit.fill("4");
 
-  // Saving is required: Start waits for where to save the result.
-  await expect(start).toBeDisabled();
-  await expect(page.getByTestId("cost-bar")).toContainText("Write where to save your trained AI");
-  await page.getByLabel("Hugging Face repo").fill("my-team/support-bot");
   await page.getByRole("button", { name: "Start training ($1.22)" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("nothing keeps charging");
@@ -64,4 +66,21 @@ test("upload, choose, see price, start goes to run page", async ({ page }) => {
   expect(started).toEqual({
     name: "Support bot v1", dataset_id: DATASET.id, model_id: "qwen-2.5-7b", effort: "thorough", max_spend_usd: 4, hf_repo: "my-team/support-bot",
   });
+});
+
+test("when Hugging Face isn't connected, saving says so and Start stays off", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: MODELS }));
+  await page.route("**/api/datasets", (r) => r.fulfill({ json: DATASET }));
+  await page.route("**/api/runs/estimate", (r) => r.fulfill({ json: ESTIMATE }));
+  await page.route("**/api/settings/status", (r) =>
+    r.fulfill({ json: { vast: true, llm: true, huggingface: false, google: true, defaults: true, public_url: true } }));
+  await signIn(page, ADMIN);
+  await page.goto("/runs/new");
+
+  const card = page.getByRole("region", { name: "Where to save your trained AI" });
+  await expect(card).toContainText("Saving is not set up yet. Ask your admin to connect Hugging Face in Settings.");
+  await expect(card.getByRole("link", { name: /Open settings/ })).toHaveAttribute("href", "/admin/settings");
+  await page.getByLabel("Choose a file").setInputFiles({ name: "support-faq.jsonl", mimeType: "application/jsonl", buffer: Buffer.from('{"messages":[]}\n') });
+  await expect(page.getByTestId("cost-bar")).toContainText("Estimated $0.32");
+  await expect(page.getByRole("button", { name: /Start training/ })).toBeDisabled();
 });

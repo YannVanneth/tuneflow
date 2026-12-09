@@ -115,7 +115,7 @@ test("ready run names the parts that could not be made", async ({ page }) => {
   await page.goto(`/runs/${RUN_READY.id}`);
 
   await expect(page.getByText("Your AI is ready")).toBeVisible();
-  await expect(page.getByRole("note")).toHaveText("Your AI was saved, but the file for running it on your own computer could not be made.");
+  await expect(page.getByRole("note").filter({ hasText: "Your AI was saved" })).toHaveText("Your AI was saved, but the file for running it on your own computer could not be made.");
   await expect(page.getByText("File for your own computer")).toHaveCount(0);
   await expect(page.getByText(/workspace/)).toHaveCount(0);
 });
