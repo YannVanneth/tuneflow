@@ -29,6 +29,9 @@ export interface WorkflowEditorProps {
   /** Every edit (move, connect, add, delete, change a field, "Fix it for me") calls this with the new graph. */
   onChange: (graph: Graph) => void;
   readOnly?: boolean;
+  /** Open this step's settings, e.g. from the cost bar's "Fix N things"; nodeId null shows the list of things to
+   * fix. Pass a new object each time, so asking for the same step again opens it again. */
+  focus?: { nodeId: string | null } | null;
 }
 
 const NODE_TYPES = { step: StepNode };
@@ -80,7 +83,7 @@ function toRfEdges(graph: Graph, prev: Edge[]): Edge[] {
   return graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, selected: selected.has(e.id) }));
 }
 
-export function WorkflowEditor({ graph, nodeTypes, check, onChange, readOnly = false }: WorkflowEditorProps) {
+export function WorkflowEditor({ graph, nodeTypes, check, onChange, readOnly = false, focus = null }: WorkflowEditorProps) {
   const { t } = useI18n();
   const still = useReducedMotion();
   const narrow = useNarrow();
@@ -98,6 +101,12 @@ export function WorkflowEditor({ graph, nodeTypes, check, onChange, readOnly = f
     setRfNodes((prev) => toRfNodes(graph, prev, selectedId, readOnly, label));
   }, [graph, selectedId, readOnly, label]);
   useEffect(() => { setRfEdges((prev) => toRfEdges(graph, prev)); }, [graph]);
+
+  // Asked from outside to open a step (the cost bar's "Fix N things").
+  useEffect(() => {
+    if (!focus) return;
+    setSelectedId(graphRef.current.nodes.some((n) => n.id === focus.nodeId) ? focus.nodeId : null);
+  }, [focus]);
 
   // A step that was removed can't stay selected.
   useEffect(() => {
@@ -177,7 +186,7 @@ export function WorkflowEditor({ graph, nodeTypes, check, onChange, readOnly = f
             {ordered.map((n, i) => (
               <li key={n.id} className="flex flex-col items-center">
                 {i > 0 && <span aria-hidden className="h-5 w-0.5 bg-brand-400" />}
-                <button type="button" aria-label={label(n.type)} aria-pressed={n.id === selectedId}
+                <button type="button" data-id={n.id} aria-label={label(n.type)} aria-pressed={n.id === selectedId}
                   onClick={() => setSelectedId((cur) => (cur === n.id ? null : n.id))} className="rounded-2xl">
                   <StepCard id={n.id} type={n.type} selected={n.id === selectedId} className="w-[min(320px,85vw)]" />
                 </button>

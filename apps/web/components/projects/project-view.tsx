@@ -36,6 +36,7 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
   const [confirm, setConfirm] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ nodeId: string | null } | null>(null);
 
   // The newest edit, whether it still needs saving, the timers, and counters that tell a stale answer apart.
   const latest = useRef<{ graph: Graph | null; name: string }>({ graph: null, name: "" });
@@ -151,11 +152,15 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
     scheduleSave();
   };
 
+  /** "Fix N things": open the step with the first problem (or the list, for a missing step) and bring it into view. */
   const showProblem = (p: Problem) => {
-    const box = editorBox.current;
-    const el = (p.node_id && box?.querySelector<HTMLElement>(`[data-id="${CSS.escape(p.node_id)}"]`)) || box;
-    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    el?.focus?.({ preventScroll: true });
+    setFocus({ nodeId: p.node_id });
+    requestAnimationFrame(() => {
+      const box = editorBox.current;
+      const el = (p.node_id && box?.querySelector<HTMLElement>(`[data-id="${CSS.escape(p.node_id)}"]`)) || box;
+      el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      el?.focus?.({ preventScroll: true });
+    });
   };
 
   const start = async () => {
@@ -196,7 +201,7 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
     <div className="flex flex-col gap-4">
       <ProjectHeader name={name} onName={onName} template={project.template_id} save={save} onRetrySave={() => void saveNow()} />
       <div ref={editorBox} tabIndex={-1} className="min-h-[60vh] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm outline-none">
-        <WorkflowEditor graph={graph} nodeTypes={nodeTypes} check={check} onChange={onGraph} />
+        <WorkflowEditor graph={graph} nodeTypes={nodeTypes} check={check} onChange={onGraph} focus={focus} />
       </div>
       <CostBar check={check} checking={checking} error={checkError} onRetry={() => void runCheck(latest.current.graph)}
         onStart={() => { setStartError(null); setConfirm(true); }} onShowProblem={showProblem} />
