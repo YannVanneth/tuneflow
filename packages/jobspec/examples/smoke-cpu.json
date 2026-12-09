@@ -1,0 +1,58 @@
+{
+  "spec_version": 1,
+  "run_id": "run_smoke_cpu",
+  "engine": "trl",
+  "model": {
+    "base": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "chat_template": null,
+    "load_in_4bit": false,
+    "max_seq_len": 512
+  },
+  "data": {
+    "url": "file:///work/data.jsonl",
+    "format": "chat",
+    "eval_split": 0.1
+  },
+  "method": {
+    "type": "lora",
+    "objective": "sft",
+    "lora": {
+      "r": 8,
+      "alpha": 16,
+      "dropout": 0,
+      "target_modules": [
+        "all-linear"
+      ]
+    }
+  },
+  "train": {
+    "epochs": 1,
+    "lr": 0.0002,
+    "batch_size": 2,
+    "grad_accum": 1,
+    "packing": false,
+    "scheduler": "linear",
+    "warmup_ratio": 0.0,
+    "seed": 42,
+    "save_every_steps": null
+  },
+  "post": {
+    "eval": true,
+    "compare_questions_url": "file:///work/compare.jsonl",
+    "merge": true,
+    "gguf": [
+      "q8_0"
+    ]
+  },
+  "outputs": [
+    {
+      "type": "local",
+      "path": "/work/out"
+    }
+  ],
+  "checkpoint_target": null,
+  "callback": {
+    "url": "http://127.0.0.1:9/unused-in-local-mode",
+    "token_env": "TF_CALLBACK_TOKEN"
+  }
+}
