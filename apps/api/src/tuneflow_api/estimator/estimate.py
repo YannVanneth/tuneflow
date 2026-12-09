@@ -11,7 +11,7 @@ from tuneflow_api.estimator import (
 )
 from tuneflow_api.models import Dataset, User
 from tuneflow_api.providers.vast.types import Offer, OfferQuery
-from tuneflow_api.runs.budget import remaining_budget_usd
+from tuneflow_api.runs.budget import available_budget_usd
 from tuneflow_api.runs.schemas import Effort, Estimate, ModelCard
 
 HIGH_FACTOR = 1.5  # usd_high = 1.5 x usd + 15 minutes of price
@@ -62,6 +62,8 @@ def estimate_run(
     effort: Effort,
     offers: list[Offer],
     run_cap_usd: float,
+    *,
+    exclude_run_id: str | None = None,
 ) -> Estimate:
     plan = training_plan(model, dataset.n_examples, dataset.n_tokens, effort)
     ranked = rank_offers(offers, model, dataset.n_tokens, effort, epochs=plan.epochs)
@@ -71,7 +73,7 @@ def estimate_run(
     hours = expected_hours(best, model, dataset.n_tokens, plan.epochs)
     usd = best.dph_usd * hours
     high = usd_high(usd, best.dph_usd)
-    remaining = remaining_budget_usd(db, user)
+    remaining = available_budget_usd(db, user, exclude_run_id=exclude_run_id)
 
     usd_r, high_r = round(usd, 2), round(high, 2)
     fits_cap = high_r <= run_cap_usd

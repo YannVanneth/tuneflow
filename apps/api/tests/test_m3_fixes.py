@@ -462,3 +462,33 @@ def test_run_detail_lists_skipped_parts(client, app, data_dir):
 def test_run_detail_skips_nothing_by_default(client, app, data_dir):
     _member_run_with_events(client, app, data_dir, [("status", {"status": "succeeded", "message": ""})])
     assert client.get("/api/runs/run_test").json()["skipped"] == []
+
+
+# --- #12 the estimate counts the same free budget as /limits and starting a run --------------------
+
+
+def test_estimate_holds_back_other_active_runs_like_limits(client, app, data_dir):
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import add_member, login, make_dataset, make_run
+    from tuneflow_api.models import User
+    from tuneflow_api.routers import estimates
+
+    fake = FakeVast(offers=[make_offer(1, "RTX 4090", 24, 0.40)])
+    app.dependency_overrides[estimates.get_vast] = lambda: fake
+    try:
+        setup_admin(client)
+        add_member(client, budget=10.0)
+        login(client, "m@example.com")
+        db = app.state.session_factory()
+        member = db.query(User).filter_by(email="m@example.com").one()
+        ds = make_dataset(db, member, data_dir)
+        make_run(db, member, ds, run_id="run_active", status="training", cap=3.0)
+        db.close()
+        free = client.get("/api/runs/limits").json()["remaining_budget_usd"]
+        est = client.post("/api/runs/estimate", json={"dataset_id": "ds_test",
+                                                      "model_id": "llama-3.2-3b"}).json()
+        assert free == 7.0
+        assert est["remaining_budget_usd"] == free
+        assert est["fits_monthly_budget"] == (est["usd_high"] <= free)
+    finally:
+        app.dependency_overrides.clear()

@@ -21,7 +21,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from tuneflow_api.core.instance_key import install_id as install_id_for
@@ -36,7 +36,7 @@ from tuneflow_api.estimator.estimate import (
 )
 from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunEvent, User
 from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
-from tuneflow_api.runs.budget import remaining_budget_usd
+from tuneflow_api.runs.budget import available_budget_usd, reserved_usd  # noqa: F401 (re-exported)
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
 from tuneflow_api.runs.schemas import (
     ACTIVE_PHASES,
@@ -103,22 +103,6 @@ def aware(dt: datetime | None) -> datetime | None:
 
 
 # --- money -----------------------------------------------------------------------------------------
-
-
-def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None) -> float:
-    """Money this person's other active runs may still spend (cap - spent so far)."""
-    q = select(func.coalesce(func.sum(Run.cost_cap_usd - Run.spent_usd), 0.0)).where(
-        Run.user_id == user_id, Run.status.in_(ACTIVE_PHASES)
-    )
-    if exclude_run_id:
-        q = q.where(Run.id != exclude_run_id)
-    return max(0.0, float(db.scalar(q) or 0.0))
-
-
-def available_budget_usd(db: Session, user: User, *, exclude_run_id: str | None = None) -> float:
-    """Monthly budget left once every other active run is allowed to reach its cap."""
-    left = remaining_budget_usd(db, user) - reserved_usd(db, user.id, exclude_run_id=exclude_run_id)
-    return max(0.0, round(left, 2))
 
 
 def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str | None:
@@ -297,7 +281,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
         await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
         return
     try:
-        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd)
+        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd, exclude_run_id=run.id)
     except NoOfferFits as exc:
         await fail(db, vast, run, "no_gpu_available", str(exc))
         return
