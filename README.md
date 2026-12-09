@@ -109,6 +109,17 @@ docker run -p 3000:3000 -v tuneflow-data:/data tuneflow/tuneflow
 
 Then open `http://localhost:3000`. The first visit opens the setup wizard. Everything TuneFlow keeps, your database and the key that protects your saved passwords and API keys, lives in the one `tuneflow-data` volume. Back up that volume and you have backed up TuneFlow.
 
+### Try it without a GPU (demo mode)
+
+To walk through a whole training without a Vast.ai account, start the stack with the demo override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+```
+
+No real GPU is rented and nothing is charged: a simulated machine reports progress for about 3 minutes, and the
+app shows a "Demo mode" note on the training pages. Demo mode is never on unless you add this file.
+
 ### Running tests
 
 ```bash
