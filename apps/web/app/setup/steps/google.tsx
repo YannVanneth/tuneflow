@@ -15,7 +15,7 @@ const GUIDE = [
   "Open console.cloud.google.com and create a project (any name).",
   "Turn on the Google Drive API for that project.",
   "Under Credentials, create an OAuth client ID of type “Web application”.",
-  "Paste the address below into “Authorised redirect URIs” and save.",
+  "Paste the redirect address shown above into “Authorised redirect URIs” and save.",
   "Copy the Client ID and Client secret Google shows you into the boxes above.",
 ];
 
