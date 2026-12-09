@@ -39,4 +39,18 @@ then compare/chat with the result and save weights to Google Drive / Hugging Fac
 - TDD: write the failing test first, watch it fail, then implement (pytest + respx for the API; Vitest + Playwright for web).
 - Connection "Test" buttons return `{"ok": bool, "message": str}`; the message is shown to users verbatim — write it for a non-technical reader.
 - Roles: `admin` | `member`. Admin-only routes use `Depends(require_admin)`.
-- Commit only when the user asks. Work on feature branches (`feat/...`), never directly on `master`/`main`.
+- Work on feature branches (`feat/...`, `fix/...`), never directly on `master`/`main`.
+
+## Commit messages (open-source project — always follow)
+Use [Conventional Commits 1.0](https://www.conventionalcommits.org/):
+```
+<type>(<scope>): <summary in imperative mood, lower case, no period, ≤ 72 chars>
+
+<optional body: what and why, wrapped at 72 cols>
+
+<optional footers, e.g. BREAKING CHANGE: ..., Refs: #12, Co-Authored-By: ...>
+```
+- types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
+- scopes: `api` `web` `runner` `jobspec` `docker` `docs` `deps` (omit when it spans many)
+- one logical change per commit; breaking changes use `!` after the scope and a `BREAKING CHANGE:` footer
+- English only; no personal paths, emails, secrets or internal notes in messages or committed files

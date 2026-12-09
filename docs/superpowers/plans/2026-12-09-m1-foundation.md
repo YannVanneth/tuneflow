@@ -11,7 +11,7 @@
 
 **Tech Stack:** Python 3.12, FastAPI, SQLAlchemy 2, psycopg 3, cryptography (Fernet), argon2-cffi, itsdangerous, httpx, arq, pytest + respx · Next.js 15, React 19, TypeScript, Tailwind CSS v4, motion, @tabler/icons-react, clsx + tailwind-merge, Vitest, Playwright · Docker, cloudflared.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-tuneflow-design.md` (the approved design). UI reference: the design language of `/home/yannvanneth/orca/khmer-dubber-tauri/frontend`.
+**Spec:** `docs/superpowers/specs/2026-12-09-tuneflow-design.md` (the approved design). UI reference: the `khmer-ui` design skill (`.claude/skills/khmer-ui/SKILL.md`), derived from the Khmer Dubber app.
 
 **Later plans (one per milestone, written when M1 ships):** M2 runner · M3 Vast + estimator · M4 dataset builder · M5 canvas + autopilot · M6 results/playground · M7 breadth.
 
@@ -27,7 +27,7 @@
   - Body `bg-neutral-50 text-neutral-900`; cards and inputs `bg-white`; borders `border-neutral-200`.
   - Focus `outline-sky-500`; inputs `focus:ring-4 focus:ring-sky-500/15`.
   - Status colours: running `sky-500`, review `amber-500`, done `emerald-500`, error `red-500`.
-- **Khmer brand tokens** (verbatim from the Dubber `app/globals.css`):
+- **Khmer brand tokens** (see the khmer-ui skill):
   - `--color-brand-50:#fff1f1; --color-brand-100:#ffe0df; --color-brand-300:#fda4a0; --color-brand-400:#f9716a; --color-brand-500:#ef4b42; --color-brand-600:#d42f26; --color-brand-700:#b3261e; --color-brand-900:#6b1712`.
   - Font is Noto Sans Khmer, bundled locally from `public/fonts/` and limited to Khmer Unicode ranges.
   - `html{font-size:15px}`.
@@ -41,7 +41,7 @@
   - No jargon in default UI text; errors read as fixable sentences.
   - Connection testers return `{"ok": bool, "message": str}`, and the message is shown verbatim.
 - **Roles:** `admin` and `member`. Default member monthly budget comes from `defaults.user_monthly_budget_usd` (20).
-- **Commits:** only when the user asks (session rule). The commit steps below are prepared commands, held until the user approves.
+- **Commits:** Conventional Commits 1.0 (see CLAUDE.md), one per task; commit steps below are run as written.
 
 ## Review Focus
 1. **Instance key lost but DB kept.** In compose the `/data` volume and the postgres volume are separate. If `instance.key` is regenerated, old ciphertexts can't be decrypted. Expected: no 500 error. Those secrets read as unset (`is_set: false`, `get` → `None`), `status` shows the group unconfigured, and the banner asks the admin to re-enter keys. Test: Task 2 `test_undecryptable_secret_reads_as_unset`.

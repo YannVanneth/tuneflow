@@ -5,7 +5,7 @@ description: Use whenever building or changing any UI in apps/web (pages, compon
 
 # Khmer-vibe UI (light mode only)
 
-Reference implementation: `/home/yannvanneth/orca/khmer-dubber-tauri/frontend` (`app/globals.css`, `components/kit.tsx`,
+Derived from the Khmer Dubber app (`app/globals.css`, `components/kit.tsx`,
 `components/romduol.tsx`, `components/ui/sidebar.tsx`, `components/ui/glowing-effect.tsx`). Reuse our copies in
 `apps/web/components/` — do not invent a parallel style.
 

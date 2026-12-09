@@ -1,7 +1,7 @@
 # TuneFlow — no-code LLM fine-tuning on rented Vast.ai GPUs
 
 ## Context
-The repo (`/home/yannvanneth/orca/projects/model-fine-tuning`) is empty. The goal is an n8n-style platform where **non-technical people** fine-tune an LLM without touching code, API keys or ML jargon. A user describes what they want and drops in their own files (PDFs, docs, FAQs, spreadsheets). Then the platform:
+The repo was empty when this design was written. The goal is an n8n-style platform where **non-technical people** fine-tune an LLM without touching code, API keys or ML jargon. A user describes what they want and drops in their own files (PDFs, docs, FAQs, spreadsheets). Then the platform:
 1. builds a training dataset,
 2. picks the model, method and settings,
 3. rents the cheapest suitable GPU on Vast.ai,
