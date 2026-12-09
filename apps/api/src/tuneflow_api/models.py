@@ -138,3 +138,69 @@ class Artifact(Base):
     size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     meta_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- M4: making training examples from people's own files ------------------------------------------
+
+
+class DatasetBuild(Base):
+    """A training set being made from someone's documents (sources → chunks → examples → export)."""
+
+    __tablename__ = "dataset_builds"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "bld_" + hex
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    goal: Mapped[str] = mapped_column(String(30))  # GoalId
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # BuildStatus
+    target_examples: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    progress: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0..1 while generating
+    gen_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)  # LLM spend so far
+    error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)  # technical, admins only
+    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"), nullable=True)  # after export
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class BuildSource(Base):
+    """One uploaded file or web page of a build."""
+
+    __tablename__ = "build_sources"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "src_" + hex
+    build_id: Mapped[str] = mapped_column(ForeignKey("dataset_builds.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # file | url
+    name: Mapped[str] = mapped_column(String(500))  # file name or URL
+    path: Mapped[str | None] = mapped_column(String(500), nullable=True)  # stored original under <data>/builds/
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # SourceStatus
+    n_pages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    n_chars: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)  # plain sentence for people
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class BuildChunk(Base):
+    """A piece of extracted text (about 1-2k tokens) that examples are generated from."""
+
+    __tablename__ = "build_chunks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    build_id: Mapped[str] = mapped_column(ForeignKey("dataset_builds.id"), index=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("build_sources.id"), index=True)
+    idx: Mapped[int] = mapped_column(Integer)  # order within the source
+    heading: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    n_tokens: Mapped[int] = mapped_column(Integer)
+
+
+class BuildExample(Base):
+    __tablename__ = "build_examples"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    build_id: Mapped[str] = mapped_column(ForeignKey("dataset_builds.id"), index=True)
+    chunk_id: Mapped[int | None] = mapped_column(ForeignKey("build_chunks.id"), nullable=True)
+    messages_json: Mapped[str] = mapped_column(Text)  # [{"role": ..., "content": ...}]
+    rating: Mapped[int] = mapped_column(Integer, default=0)  # -1 thumbs down, 0 none, 1 thumbs up
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False)  # held out for the before/after compare
+    origin: Mapped[str] = mapped_column(String(20), default="generated")  # generated | edited | manual
+    issues_json: Mapped[str] = mapped_column(Text, default="[]")  # IssueCode list from the quality filter
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
