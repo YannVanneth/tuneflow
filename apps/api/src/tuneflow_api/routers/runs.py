@@ -159,4 +159,4 @@ def list_events(
         select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.seq > after, RunEvent.kind != "heartbeat")
         .order_by(RunEvent.seq).limit(limit)
     )
-    return [event_out(r) for r in rows]
+    return [event_out(r, is_admin=user.role == "admin") for r in rows]

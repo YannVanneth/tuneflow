@@ -234,3 +234,23 @@ def test_limits_tell_members_the_team_limit_and_their_free_budget(client, enqueu
     # An active run's cap is held back from the budget, exactly as POST /api/runs counts it.
     assert new_run(client, dataset(client), max_spend_usd=3.0).status_code == 201
     assert client.get("/api/runs/limits").json()["remaining_budget_usd"] == 7.0
+
+
+def test_failure_event_detail_admin_only(client, enqueued, app):
+    """The technical log must not show members the failure detail that GET /api/runs/{id} hides from them."""
+    setup_admin(client)
+    connect_vast(client)
+    add_member(client)
+    login(client, "m@example.com")
+    run_id = new_run(client, dataset(client)).json()["id"]
+    db = app.state.session_factory()
+    db.add(RunEvent(run_id=run_id, seq=0, kind="failure", ts=datetime.now(UTC),
+                    data_json=json.dumps({"code": "out_of_memory", "detail": "CUDA OOM at step 12"})))
+    db.commit()
+    db.close()
+
+    [event] = client.get(f"/api/runs/{run_id}/events").json()
+    assert event["data"] == {"code": "out_of_memory"}
+    login_admin(client)
+    [event] = client.get(f"/api/runs/{run_id}/events").json()
+    assert event["data"]["detail"] == "CUDA OOM at step 12"
