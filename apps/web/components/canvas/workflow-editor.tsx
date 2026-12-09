@@ -12,7 +12,7 @@ import {
   IconFocusCentered, IconLayoutDistributeVertical, IconMinus, IconPlus,
 } from "@tabler/icons-react";
 import {
-  Background, BackgroundVariant, MarkerType, Panel, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, BackgroundVariant, MarkerType, Panel, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow,
   type Connection, type Edge, type EdgeChangeset, type NodeChangeset,
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
@@ -58,7 +58,7 @@ const EDGE_OPTIONS = {
   markerEnd: { type: MarkerType.ArrowClosed, color: BRAND, width: 18, height: 18 },
 };
 /** Fitting never shrinks the steps below this, so their names stay readable; the canvas scrolls instead. */
-const ZOOM_FLOOR = 0.6;
+const ZOOM_FLOOR = 0.8;
 const FIT = { padding: 0.2, minZoom: ZOOM_FLOOR, maxZoom: 1 };
 const NUDGE = 10;
 type RfNode = StepNodeType;
@@ -140,7 +140,21 @@ function Editor({ graph, nodeTypes, check, onChange, readOnly = false, focus = n
   useEffect(() => { setRfNodes((prev) => toRfNodes(shown, prev, selected, locked, label)); }, [shown, selected, locked, label]);
   useEffect(() => { setRfEdges((prev) => toRfEdges(shown, prev, mark)); }, [shown, mark]);
 
-  const fit = useCallback(() => { void rf.fitView({ ...FIT, duration: 250 }); }, [rf]);
+  /** Fit the steps in view; when that would make them too small, keep them readable and start from the first one. */
+  const fit = useCallback((duration = 250) => {
+    void Promise.resolve(rf.fitView({ ...FIT, duration })).then(() => {
+      const nodes = rf.getNodes();
+      const { zoom, y } = rf.getViewport();
+      if (!nodes.length || zoom > ZOOM_FLOOR + 0.001) return;
+      const b = rf.getNodesBounds(nodes);
+      void rf.setViewport({ x: 56 - b.x * zoom, y, zoom }, { duration });
+    });
+  }, [rf]);
+  const measured = useNodesInitialized();
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (measured && !fitted.current) { fitted.current = true; fit(0); }
+  }, [measured, fit]);
   const centre = useCallback((id: string) => {
     const n = graphRef.current.nodes.find((x) => x.id === id);
     if (n) void rf.setCenter(n.position.x + 75, n.position.y + 60, { zoom: Math.max(rf.getZoom(), 0.85), duration: 300 });
@@ -150,7 +164,7 @@ function Editor({ graph, nodeTypes, check, onChange, readOnly = false, focus = n
   // Show a preview in full when it arrives.
   useEffect(() => {
     if (!preview) return;
-    const timer = setTimeout(fit, 60);
+    const timer = setTimeout(() => fit(), 60);
     return () => clearTimeout(timer);
   }, [preview, fit]);
 
@@ -229,7 +243,7 @@ function Editor({ graph, nodeTypes, check, onChange, readOnly = false, focus = n
     choose(id);
   };
   const fix = (p: Problem) => { if (p.fix) emit(applyFix(graphRef.current, p.node_id, p.fix, nodeTypes)); };
-  const tidy = () => { emit(tidyUp(graphRef.current, nodeTypes)); setTimeout(fit, 60); };
+  const tidy = () => { emit(tidyUp(graphRef.current, nodeTypes)); setTimeout(() => fit(), 60); };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
@@ -345,7 +359,7 @@ function Editor({ graph, nodeTypes, check, onChange, readOnly = false, focus = n
             <div role="toolbar" aria-label={t("Zoom")} className="flex items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1 shadow-md shadow-brand-900/10">
               <ControlButton label={t("Zoom in")} onClick={() => void rf.zoomIn({ duration: 200 })}><IconPlus /></ControlButton>
               <ControlButton label={t("Zoom out")} onClick={() => void rf.zoomOut({ duration: 200 })}><IconMinus /></ControlButton>
-              <ControlButton label={t("Fit to view")} onClick={fit}><IconFocusCentered /></ControlButton>
+              <ControlButton label={t("Fit to view")} onClick={() => fit()}><IconFocusCentered /></ControlButton>
               {!locked && (
                 <>
                   <span aria-hidden className="mx-0.5 h-5 w-px bg-neutral-200" />

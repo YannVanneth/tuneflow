@@ -184,7 +184,7 @@ export function StepNode({ id, data, selected, isConnectable }: NodeProps<StepNo
       </div>
 
       <span className="flex w-full flex-col items-center gap-1 text-center">
-        <span className="line-clamp-2 text-[13px] leading-tight font-semibold text-neutral-900">{label}</span>
+        <span className="line-clamp-2 text-sm leading-tight font-semibold text-neutral-900">{label}</span>
         <SummaryChip summary={summary} checking={ctx.checking} required={nt?.required} />
       </span>
     </div>
