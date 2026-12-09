@@ -40,7 +40,7 @@ Tailwind CSS v4 (`@import "tailwindcss"` + `@theme`, no tailwind.config), own ki
 - EmptyState: icon tile `size-14 rounded-2xl border-brand-500/20 text-brand-600` over a `bg-brand-500/15 blur-2xl` halo
 
 ## Khmer motifs (restrained)
-- Logo: `grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 font-khmer text-lg font-bold text-white shadow-lg shadow-brand-700/30` with **ក**
+- Logo: never the letter ក. Always use `<LogoMark/>` / `<Logo/>` from `components/logo.tsx` (brand-gradient tile `rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 shadow-lg shadow-brand-700/30` with a white SVG mark)
 - Romduol (រំដួល) flower SVG (`Romduol`, `RomduolSprig`, `RomduolCorner`) only on welcome, empty states, wizard finish, celebration moments.
 - Bilingual labels: English primary + Khmer sub-label `font-khmer text-[11px] text-neutral-500`; Khmer kicker above headings
   on welcome screens (`font-khmer text-sm text-brand-600`). Use `t()` / `num()` from `lib/i18n` (Khmer numerals ០–៩ in km).

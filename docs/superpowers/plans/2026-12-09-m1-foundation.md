@@ -33,7 +33,7 @@
   - `html{font-size:15px}`.
   - `html[lang="km"]` puts Khmer first in the font stack with `line-height:1.6`.
 - **Khmer motifs:**
-  - Logo: a brand-gradient tile with the letter **ក**.
+  - Logo: "Romduol Flow": a brand-gradient tile with a white mark of three Romduol petals whose tips are dots joined into a small workflow graph (`components/logo.tsx`). Never the letter ក.
   - The Romduol flower appears in welcome, empty-state and wizard-finish screens. Cards stay calm, with no ornaments.
   - Every primary label is English with a Khmer sub-label (`font-khmer text-[11px] text-neutral-500`).
   - The UI language toggles between en and km, and Khmer numerals are shown when km is on.
@@ -221,7 +221,7 @@ it("Button primary uses brand-600", () => { /* className contains "bg-brand-600"
 **Interfaces:**
 - Consumes: the Task 3 routes; the Task 5 kit and `useI18n`, `api`
 - Wizard behaviour:
-  - The left rail lists the 7 steps with bilingual names, the ក logo at the top and the current step highlighted.
+  - The left rail lists the 7 steps with bilingual names, the Romduol Flow logo at the top and the current step highlighted.
   - The step order is admin → public address → Vast.ai → AI provider → Google Drive (skippable) → Hugging Face (skippable) → defaults → done.
   - Each step has its fields, a **Test** button (`TestButton` shows a spinner, then a green or red message from `TestResult.message`), a **Save & continue** button, and **Skip** on optional steps.
   - The Google step shows the redirect URI `${location.origin}/api/integrations/google/callback` with a Copy button and a 5-step numbered guide.
@@ -242,7 +242,7 @@ it("Button primary uses brand-600", () => { /* className contains "bg-brand-600"
 
 **Files:**
 - Create:
-  - `apps/web/app/(app)/layout.tsx`: the Dubber-style sidebar with the ក logo, `PRODUCT_NAME` + Khmer sub-label, nav (Projects · Runs · Admin → Settings, Team for admins only), the en/ខ្មែរ toggle, and the user menu with Sign out
+  - `apps/web/app/(app)/layout.tsx`: the Dubber-style sidebar with the Romduol Flow logo (`<Logo/>`), `PRODUCT_NAME` + Khmer sub-label, nav (Projects · Runs · Admin → Settings, Team for admins only), the en/ខ្មែរ toggle, and the user menu with Sign out
   - `app/(app)/page.tsx`: home placeholder with `EmptyState` + Romduol, "Your first AI project starts here", to be wired up in M5
   - `app/(app)/admin/settings/page.tsx`: one Card per group, reusing the wizard step components in "edit" mode; "Download backup key" with a warning
   - `app/(app)/admin/team/page.tsx`: member table (name, email, role, monthly budget) with Add member, Edit budget/role and Remove
