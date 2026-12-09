@@ -1,8 +1,9 @@
 "use client";
 
-// Home: a "Start a training" card first; projects arrive in M5, until then a friendly start screen below it.
+// Home: "Start a new project" first (pick a goal, see the steps and the price), with a smaller way into the
+// one-page training form; then a pointer to the projects already made.
 
-import { IconArrowRight, IconCoin, IconPlayerPlayFilled, IconUpload, IconBrain } from "@tabler/icons-react";
+import { IconArrowRight, IconCoin, IconFolders, IconPlayerPlayFilled, IconTarget, IconUpload } from "@tabler/icons-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { Card, EmptyState, PAGE, PageHeader } from "@/components/kit";
@@ -16,8 +17,8 @@ const enter = (delay: number) => ({
 export default function Home() {
   const { t, num } = useI18n();
   const steps = [
+    { icon: <IconTarget />, text: t("Say what your AI should do") },
     { icon: <IconUpload />, text: t("Add your examples") },
-    { icon: <IconBrain />, text: t("Choose a brain") },
     { icon: <IconCoin />, text: t("See the price, then start") },
   ];
   return (
@@ -30,9 +31,9 @@ export default function Home() {
           <RomduolSprig className="pointer-events-none absolute -top-4 -right-4 size-40 opacity-90 sm:size-48" />
           <div className="relative flex max-w-xl flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-bold tracking-widest text-brand-200 uppercase">{t("New training")}</span>
+              <span className="text-[11px] font-bold tracking-widest text-brand-200 uppercase">{t("New project")}</span>
               <h2 className="text-2xl font-semibold tracking-tight">{t("Teach your AI something new")}</h2>
-              <p className="text-sm text-brand-100">{t("Upload your examples and pick how smart it should be. You see the price in dollars before anything is spent.")}</p>
+              <p className="text-sm text-brand-100">{t("Pick a goal and every step is set up for you. You see the price in dollars before anything is spent.")}</p>
             </div>
             <ol className="flex flex-wrap gap-2">
               {steps.map((s, i) => (
@@ -42,18 +43,25 @@ export default function Home() {
                 </li>
               ))}
             </ol>
-            <Link href="/runs/new"
-              className="group inline-flex h-11 w-fit items-center gap-2 rounded-lg bg-white px-5 text-[15px] font-semibold text-brand-800 shadow-sm transition-colors hover:bg-brand-50">
-              <IconPlayerPlayFilled size={18} />{t("Start a training")}
-              <IconArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Link href="/projects/new"
+                className="group inline-flex h-11 w-fit items-center gap-2 rounded-lg bg-white px-5 text-[15px] font-semibold text-brand-800 shadow-sm transition-colors hover:bg-brand-50">
+                <IconPlayerPlayFilled size={18} />{t("Start a new project")}
+                <IconArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" />
+              </Link>
+              <span className="text-[13px] text-brand-100">
+                {t("Or use one simple form:")}{" "}
+                <Link href="/runs/new" className="font-semibold text-white underline-offset-2 hover:underline">{t("Start a training")}</Link>
+              </span>
+            </div>
           </div>
         </div>
       </motion.div>
       <motion.div {...enter(0.06)}>
         <Card>
-          <EmptyState icon={<Romduol size={30} />} title={t("Your first AI project starts here")}>
-            {t("Soon you will pick what the AI should learn, add your examples and press Start. We will tell you the cost before anything is spent.")}
+          <EmptyState icon={<Romduol size={30} />} title={t("Your AI projects live here")}
+            actions={<Link href="/projects" className="inline-flex h-9 items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 text-sm font-semibold hover:bg-neutral-50"><IconFolders size={16} />{t("See all of them")}</Link>}>
+            {t("Each project keeps its steps, its price and every training it has had.")}
           </EmptyState>
         </Card>
       </motion.div>

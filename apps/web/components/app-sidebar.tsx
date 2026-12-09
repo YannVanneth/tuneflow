@@ -16,10 +16,11 @@ import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
-type NavItem = { href: string; label: string; icon: React.ReactNode };
+type NavItem = { href: string; label: string; icon: React.ReactNode; also?: string };
 
 const MAIN: NavItem[] = [
-  { href: "/", label: "Projects", icon: <IconFolders /> },
+  // Home is about starting a project too, so Projects stays lit there.
+  { href: "/projects", label: "Projects", icon: <IconFolders />, also: "/" },
   { href: "/data", label: "Your data", icon: <IconDatabase /> },
   { href: "/runs", label: "Runs", icon: <IconPlayerPlay /> },
 ];
@@ -31,7 +32,7 @@ const ADMIN: NavItem[] = [
 function NavLink({ item, open, onClick }: { item: NavItem; open: boolean; onClick?: () => void }) {
   const { t } = useI18n();
   const path = usePathname();
-  const active = item.href === "/" ? path === "/" : path.startsWith(item.href);
+  const active = path.startsWith(item.href) || (item.also != null && path === item.also);
   return (
     <Link href={item.href} onClick={onClick} aria-current={active ? "page" : undefined} title={open ? undefined : t(item.label)}
       className={cn("flex items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-neutral-700 transition-colors hover:bg-neutral-200/60 [&_svg]:size-[18px] [&_svg]:shrink-0",
