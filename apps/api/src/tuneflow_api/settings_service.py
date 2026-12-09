@@ -96,6 +96,11 @@ GROUPS: dict[str, Group] = {
             configured_when=("fallback_token",),
         ),
         Group(
+            "telegram",
+            (Field("bot_token", secret=True, required=True, label="Telegram bot token"),),
+            optional_group=True,
+        ),
+        Group(
             "defaults",
             (
                 Field("user_monthly_budget_usd", default=20, kind="number", label="The monthly budget"),

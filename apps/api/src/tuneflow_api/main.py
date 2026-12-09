@@ -16,6 +16,7 @@ from tuneflow_api.routers import (
     builds,
     datasets,
     estimates,
+    notifications,
     runner,
     runs,
     settings,
@@ -66,6 +67,7 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
     app.include_router(runner.router)
     app.include_router(build_examples.router)
     app.include_router(workflows.router)
+    app.include_router(notifications.router)
 
     @app.get("/api/health")
     def health():

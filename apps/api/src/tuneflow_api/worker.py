@@ -45,7 +45,12 @@ async def startup(ctx: dict) -> None:
     if not log.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s"))
-        for name in ("tuneflow_api.worker", "tuneflow_api.runs.lifecycle", "tuneflow_api.builds.generate"):
+        for name in (
+            "tuneflow_api.worker",
+            "tuneflow_api.runs.lifecycle",
+            "tuneflow_api.builds.generate",
+            "tuneflow_api.notify",
+        ):
             logging.getLogger(name).addHandler(handler)
             logging.getLogger(name).setLevel(logging.INFO)
     if "session_factory" not in ctx:
@@ -139,6 +144,17 @@ async def teardown_run(ctx: dict, run_id: str) -> None:
         await lifecycle.finish_run(db, vast, run_id)
 
 
+async def notify_run(ctx: dict, run_id: str) -> None:
+    """Deliver a run-ended notification (notify/service.py). Never raises."""
+    from tuneflow_api.notify.service import notify_run_ended
+
+    async with _session(ctx) as (db, settings):
+        try:
+            await notify_run_ended(db, settings, ctx["keys"], run_id)
+        except Exception as exc:  # noqa: BLE001 - a notification failure never retries or breaks anything
+            log.warning("notification job for %s failed: %s", run_id, exc)
+
+
 async def generate_build(ctx: dict, build_id: str, plan: dict) -> None:
     """Make training examples for a build (builds/generate.py) with the connected AI."""
     from tuneflow_api.builds.estimate import GenPlan
@@ -178,7 +194,13 @@ async def orphan_sweep(ctx: dict) -> None:
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(config.DEFAULT_REDIS_URL)
-    functions = (start_run, cancel_run, teardown_run, func(generate_build, timeout=GENERATE_TIMEOUT_S, max_tries=1))
+    functions = (
+        start_run,
+        cancel_run,
+        teardown_run,
+        notify_run,
+        func(generate_build, timeout=GENERATE_TIMEOUT_S, max_tries=1),
+    )
     cron_jobs = (
         cron(heartbeat, second=0),  # once a minute
         cron(watchdog, second=30, run_at_startup=True),  # once a minute
