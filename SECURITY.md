@@ -54,7 +54,7 @@ Out of scope:
 
 - **Instance key.** Secrets are encrypted at rest with a per-install key, generated on first boot at `/data/instance.key`. Back it up (Admin → Settings → *Download backup key*) and protect the data volume. Anyone with that file and the database can decrypt stored credentials.
 - **Rented GPU hosts are third-party machines.** A run receives only the short-lived, narrowly scoped credentials it needs (for example, a write token for a single Hugging Face repository). Use scoped tokens wherever providers support them.
-- **Public tunnel.** The optional built-in tunnel exposes the API to the internet so rented GPUs can report progress. Keep TuneFlow updated, and use strong admin passwords.
+- **Public tunnel.** The optional built-in tunnel gives rented GPUs a public address to report progress. Requests that arrive through it can only reach the health check and the runner callback routes; setup, sign-in and admin pages answer only on your own network. Sign-in is rate-limited per email. Keep TuneFlow updated, and use strong admin passwords.
 
 ## Safe harbor
 
