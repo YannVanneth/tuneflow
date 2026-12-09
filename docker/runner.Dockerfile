@@ -69,10 +69,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         -r requirements/requirements-convert_hf_to_gguf.txt
 
 COPY runner/pyproject.toml runner/README.md /opt/runner/
-COPY runner/src /opt/runner/src
 
 # Into the base image's Python, keeping its CUDA torch: the constraint stops any package from
 # replacing it, and --no-sources ignores pyproject's CPU-only torch index (that is for dev).
+# Install dependencies (including the axolotl extra) before copying runner/src so source edits
+# do not invalidate the heavy GPU dependency layer.
 # The base image installs torch into Ubuntu's system Python, so the runner joins it there
 # (--break-system-packages: this single-purpose image has no other Python users).
 RUN --mount=type=cache,target=/root/.cache/uv \
@@ -80,7 +81,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && "$PY" -c "import sys, torch; assert sys.version_info >= (3, 12), sys.version; assert torch.__version__.startswith('${TORCH_VERSION}'), torch.__version__" \
     && echo "torch==${TORCH_VERSION}" > /tmp/constraints.txt \
     && uv pip install --python "$PY" --break-system-packages --no-sources --constraint /tmp/constraints.txt \
-        "/opt/runner[train,upload]" \
+        -r /opt/runner/pyproject.toml --extra train --extra upload --extra axolotl \
         "unsloth==${UNSLOTH_VERSION}" \
         "unsloth_zoo==${UNSLOTH_ZOO_VERSION}" \
         "transformers==${TRANSFORMERS_VERSION}" \
@@ -92,7 +93,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         "xformers==${XFORMERS_VERSION}" \
         "nvidia-ml-py==${NVIDIA_ML_PY_VERSION}" \
     && rm /tmp/constraints.txt \
-    && "$PY" -c "import torch, transformers, trl, peft, bitsandbytes, pynvml, tuneflow_runner.cli; print('torch', torch.__version__, 'transformers', transformers.__version__, 'trl', trl.__version__)"
+    && "$PY" -c "import torch, transformers, trl, peft, bitsandbytes, pynvml, axolotl; print('torch', torch.__version__, 'transformers', transformers.__version__, 'trl', trl.__version__)"
+
+COPY runner/src /opt/runner/src
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    PY="$(command -v python)" \
+    && uv pip install --python "$PY" --break-system-packages --no-deps /opt/runner \
+    && "$PY" -c "import tuneflow_runner.cli"
 
 WORKDIR /work
 ENTRYPOINT ["tuneflow-runner"]
