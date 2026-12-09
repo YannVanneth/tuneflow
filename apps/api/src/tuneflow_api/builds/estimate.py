@@ -38,6 +38,20 @@ SECONDS_PER_CALL = 30.0
 BUDGET_EPSILON = 1e-9
 
 
+# The sentences of GenEstimate.explanations. The web translates them by template ({name} placeholders), so a
+# change here needs its Khmer in apps/web/lib/i18n/km-builds.ts (tests/test_server_strings.py checks it).
+EXPLAIN: dict[str, str] = {
+    "parts": "About {per_chunk} examples from each of {parts} parts of your files ({pages} pages in all).",
+    "some_parts": "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
+    "need_more_files": "Your files have enough text for about {n} examples. Add more files for more.",
+    "demo": "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
+    "no_price": ("The price of the AI model {model} isn't known, so the cost shows as $0. "
+                 "Your admin can enter its price in Settings."),
+    "priced": "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.",
+    "over_budget": "This is more than the ${left} left in your monthly budget.",
+}
+
+
 @dataclass
 class GenPlan:
     per_chunk: int
@@ -104,24 +118,20 @@ def make_estimate(db: Session, build: DatasetBuild, user: User, settings: Settin
     left = available_budget_usd(db, user)  # GPU and AI spend and holds together (runs/budget.py)
     n_examples = per_chunk * len(used)
 
-    explanations = [(f"About {per_chunk} examples from each of {len(used)} parts of your files "
-                    f"({n_pages} pages in all).")]
+    explanations = [EXPLAIN["parts"].format(per_chunk=per_chunk, parts=len(used), pages=n_pages)]
     if len(used) < n_chunks:
-        explanations.append(f"Only {len(used)} of the {n_chunks} parts are used, to make about the number of "
-                            f"examples you asked for.")
+        explanations.append(EXPLAIN["some_parts"].format(used=len(used), total=n_chunks))
     elif target > MAX_PER_CHUNK * n_chunks:
-        explanations.append(f"Your files have enough text for about {n_examples} examples. Add more files for more.")
+        explanations.append(EXPLAIN["need_more_files"].format(n=n_examples))
     if demo_on():
-        explanations.append("Demo mode: a built-in demo AI writes the examples, so nothing is charged.")
+        explanations.append(EXPLAIN["demo"])
     elif price is None:
-        explanations.append(f"The price of the AI model {model} isn't known, so the cost shows as $0. "
-                            f"Your admin can enter its price in Settings.")
+        explanations.append(EXPLAIN["no_price"].format(model=model))
     else:
-        explanations.append(f"The AI model {model} writes the examples. It stops before the cost would go over "
-                            f"${min(usd_high * CAP_ROOM, left):.2f}.")
+        explanations.append(EXPLAIN["priced"].format(model=model, usd=f"{min(usd_high * CAP_ROOM, left):.2f}"))
     fits = usd_high <= left + BUDGET_EPSILON
     if not fits:
-        explanations.append(f"This is more than the ${left:.2f} left in your monthly budget.")
+        explanations.append(EXPLAIN["over_budget"].format(left=f"{left:.2f}"))
 
     usd, usd_high = round(usd, 4), round(usd_high, 4)
     est = GenEstimate(
