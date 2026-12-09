@@ -175,3 +175,17 @@ def test_budget_step_is_called_budget_and_computer():
     assert step.label == "Budget & computer"
     assert step.help == ("How much this training may spend. We rent a strong computer for it and give it back "
                          "when done.")
+
+
+# --- training files carry their date -----------------------------------------------------------------------
+
+
+def test_training_files_show_when_they_were_made(app, client, member):
+    from tests.helpers_runs import chat_line, upload
+
+    up = upload(client, "\n".join(chat_line(f"q{i}", f"a{i}") for i in range(12)) + "\n").json()
+    assert up["created_at"]
+    [listed] = client.get("/api/datasets").json()
+    assert listed["created_at"] and client.get(f"/api/datasets/{up['id']}").json()["created_at"]
+    bid = reviewing(app, member, 12)
+    assert client.post(f"/api/builds/{bid}/export").json()["created_at"]

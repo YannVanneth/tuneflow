@@ -26,6 +26,8 @@ export interface DatasetOut {
   format: DataFormat;
   n_examples: number;
   n_tokens: number;
+  /** When it was made (ISO), shown next to its name in training-file pickers. */
+  created_at?: string | null;
 }
 
 export type TeachStyle = "facts" | "preference";

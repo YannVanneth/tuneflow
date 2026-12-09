@@ -201,12 +201,11 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
                  n_examples=n_examples, n_tokens=n_tokens)
     db.add(ds)
     db.commit()
-    return DatasetOut(id=ds.id, filename=ds.filename, format=fmt, n_examples=n_examples, n_tokens=ds.n_tokens)
+    return DatasetOut.of(ds)
 
 
 def _out(ds: Dataset) -> DatasetOut:
-    return DatasetOut(id=ds.id, filename=ds.filename, format=ds.format, n_examples=ds.n_examples,
-                      n_tokens=ds.n_tokens)
+    return DatasetOut.of(ds)
 
 
 @router.get("", response_model=list[DatasetOut])
