@@ -139,12 +139,12 @@ def test_offer_gone_then_next_offer_works(env):
     assert run.status == "booting" and run.dph_usd == 0.4
 
 
-def test_create_error_that_leaves_a_machine_is_cleaned_up(env):
-    """A create that raises after Vast already rented the machine must not leave it running."""
+def test_create_error_with_no_machine_behind_it_fails_cleanly(env):
+    """An unclear create error, and Vast has no machine under the run's label: the run fails, nothing left.
+    (When Vast does have one, the run adopts it: test_m3_fixes.)"""
     db, user, ds = env
     make_run(db, user, ds)
     vast = FakeVast(offers=[make_offer(1)])
-    vast.add_stray("tuneflow-run_test")  # Vast rented it, but the reply was lost
     vast.fail_next("create_instance", VastError("unknown", "timeout"))
     run = start(db, vast)
     assert run.status == "failed"

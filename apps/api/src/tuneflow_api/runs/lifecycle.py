@@ -55,6 +55,7 @@ PROVISION_TIMEOUT = timedelta(minutes=10)
 BOOT_TIMEOUT = timedelta(minutes=25)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
 LIVE_INSTANCE = ("creating", "running", "destroy_failed")
+LOST_REPLY_CODES = ("unavailable", "unknown")  # create errors after which Vast may have rented the machine
 RENTED_PHASES = frozenset(ACTIVE_PHASES - {"queued", "provisioning"})
 
 VAST_ERROR_TO_CODE = {
@@ -319,6 +320,13 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
                                                  label=label, onstart=ONSTART)
         except VastError as exc:
             tried.append(f"offer {offer.id}: {exc.code}")
+            if exc.code in LOST_REPLY_CODES:
+                # A timeout or a 5xx after Vast may already have rented the machine: look before renting
+                # another one, or the run would pay for two and the sweep would later destroy one.
+                if await _adopt_lost_rental(db, vast, run, offer, label, exc):
+                    return
+                if run.status not in ACTIVE_PHASES:
+                    return  # could not look, so the run was stopped rather than risk a second machine
             if exc.code in ("offer_gone", "unavailable"):
                 continue
             await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
@@ -331,11 +339,38 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     await _destroy_by_label(vast, run.id)
 
 
-async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int, label: str) -> None:
+async def _adopt_lost_rental(db: Session, vast: VastClient, run: Run, offer: Offer, label: str,
+                             exc: VastError) -> bool:
+    """After a create whose reply was lost: if Vast has machines under this run's label, keep one (record it
+    as this run's machine) and destroy the others. True when a machine was adopted. When Vast cannot even be
+    asked, the run fails (and the sweep removes whatever was rented) instead of renting another machine."""
+    try:
+        found = [i for i in await vast.list_instances() if label_is_for_run(i.label, run.id)]
+    except VastError as list_exc:
+        await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"),
+                   f"renting answered {exc.code} ({exc.detail}); checking for the machine failed: {list_exc}")
+        return False
+    if not found:
+        return False
+    keep, *extras = sorted(found, key=lambda i: i.id)
+    for extra in extras:
+        try:
+            await vast.destroy_instance(extra.id)
+        except Exception as destroy_exc:  # noqa: BLE001 - the orphan sweep retries machines nobody owns
+            log.warning("could not destroy extra instance %s of run %s: %s", extra.id, run.id, destroy_exc)
+    log.warning("run %s: renting answered %s, but Vast has instance %s under its label; adopting it",
+                run.id, exc.code, keep.id)
+    await _record_rental(db, vast, run, offer, keep.id, label, dph_usd=max(offer.dph_usd, keep.dph_usd))
+    return True
+
+
+async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int, label: str,
+                         *, dph_usd: float | None = None) -> None:
     now = _now()
+    dph = dph_usd if dph_usd is not None else offer.dph_usd
     db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label, status="running",
-                    dph_usd=offer.dph_usd, created_at=now))
-    run.gpu_name, run.dph_usd = offer.gpu_name, offer.dph_usd
+                    dph_usd=dph, created_at=now))
+    run.gpu_name, run.dph_usd = offer.gpu_name, dph
     run.started_at, run.last_heartbeat_at = now, now
     db.commit()
     moved = db.execute(
@@ -431,6 +466,7 @@ async def orphan_sweep(db: Session, vast: VastClient, *, install_id: str) -> Non
     except VastError as exc:
         log.warning("orphan sweep could not list instances: %s", exc)
         return
+    live_ids = {info.id for info in live}
     for info in live:
         run_id = run_id_in_label(db, info.label, install_id)
         if run_id is None:
@@ -455,8 +491,16 @@ async def orphan_sweep(db: Session, vast: VastClient, *, install_id: str) -> Non
         if row is not None:
             row.status, row.destroyed_at = "destroyed", _now()
             db.commit()
-        if run is not None and run.status in ACTIVE_PHASES:
+        # A stray copy (e.g. from a lost create reply) is not a lost GPU: fail the run only when none of
+        # the machines it recorded is still alive.
+        if run is not None and run.status in ACTIVE_PHASES and not _owns_live_instance(db, run.id, live_ids):
             await fail(db, vast, run, "gpu_lost", f"instance {info.id} was not the one this run recorded")
+
+
+def _owns_live_instance(db: Session, run_id: str, live_ids: set[int]) -> bool:
+    recorded = db.scalars(select(Instance.vast_id).where(Instance.run_id == run_id,
+                                                         Instance.status.in_(("creating", "running")))).all()
+    return any(vast_id in live_ids for vast_id in recorded)
 
 
 # --- runner callbacks ------------------------------------------------------------------------------

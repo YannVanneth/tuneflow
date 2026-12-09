@@ -111,3 +111,105 @@ def test_orphan_sweep_only_touches_this_installs_machines(app, data_dir):
         assert {done_iid, mine} <= set(vast.destroyed)
         assert set(vast.live_ids) == {other_install, other_old_form}
         db.close()
+
+
+# --- #2 a lost reply to "rent this machine" never leads to a second machine ------------------------
+
+
+@pytest.fixture()
+def lc(app, data_dir):
+    from fastapi.testclient import TestClient
+
+    with TestClient(app):
+        db, user, ds = _lc_env(app, data_dir)
+        yield db, user, ds
+        db.close()
+
+
+def _start(db, vast, run_id="run_test"):
+    import asyncio
+
+    from tuneflow_api.models import Run
+    from tuneflow_api.runs import lifecycle
+
+    asyncio.run(lifecycle.start_run(db, vast, run_id, public_url="https://tf.example.com", image="img",
+                                    hmac_key="k", team_cap_usd=5.0, hf_token="hf"))
+    db.expire_all()
+    return db.get(Run, run_id)
+
+
+def _instances(db, run_id="run_test"):
+    from tuneflow_api.models import Instance
+
+    db.expire_all()
+    return db.query(Instance).filter_by(run_id=run_id).all()
+
+
+@pytest.mark.parametrize("code", ["unavailable", "unknown"])
+def test_lost_create_reply_adopts_the_machine_instead_of_renting_another(lc, code):
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import make_run
+    from tuneflow_api.providers.vast.types import VastError
+
+    db, user, ds = lc
+    make_run(db, user, ds, hf_repo="team/bot")
+    vast = FakeVast(offers=[make_offer(1, dph_usd=0.3), make_offer(2, dph_usd=0.4)])
+    vast.lose_next_create_reply(VastError(code, "PUT /asks/1/: ReadTimeout"))
+    run = _start(db, vast)
+    [made] = vast.created
+    assert len(vast.created) == 1  # no second machine rented
+    assert run.status == "booting" and run.dph_usd == 0.3
+    [inst] = _instances(db)
+    assert inst.vast_id == made["id"] and inst.status == "running"
+    assert vast.live_ids == [made["id"]]
+
+
+def test_lost_create_reply_destroys_extra_machines_with_the_runs_label(lc):
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import make_run
+    from tuneflow_api.core.instance_key import install_id
+    from tuneflow_api.providers.vast.types import VastError
+
+    db, user, ds = lc
+    make_run(db, user, ds, hf_repo="team/bot")
+    vast = FakeVast(offers=[make_offer(1)])
+    early = vast.add_stray(f"tuneflow-{install_id('k')}-run_test")  # from an earlier lost reply
+    vast.lose_next_create_reply(VastError("unavailable", "502"))
+    run = _start(db, vast)
+    assert run.status == "booting"
+    assert len(vast.live_ids) == 1 and len(vast.destroyed) == 1
+    [inst] = _instances(db)
+    assert inst.vast_id == vast.live_ids[0] and early in vast.live_ids + vast.destroyed
+
+
+def test_orphan_sweep_does_not_fail_a_run_that_still_has_its_machine(lc):
+    import asyncio
+
+    from tests.fakes.vast import FakeVast
+    from tests.helpers_runs import make_booted_run
+    from tuneflow_api.models import Run
+    from tuneflow_api.runs import lifecycle
+
+    db, user, ds = lc
+    vast = FakeVast()
+    _, iid = make_booted_run(db, user, ds, vast)
+    stray = vast.add_stray("tuneflow-aaaa1111-run_test")  # a late copy from a lost create reply
+    asyncio.run(lifecycle.orphan_sweep(db, vast, install_id="aaaa1111"))
+    db.expire_all()
+    assert stray in vast.destroyed and vast.live_ids == [iid]
+    assert db.get(Run, "run_test").status == "training"
+
+
+def test_lost_create_reply_and_vast_unreachable_stops_instead_of_renting_again(lc):
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import make_run
+    from tuneflow_api.providers.vast.types import VastError
+
+    db, user, ds = lc
+    make_run(db, user, ds, hf_repo="team/bot")
+    vast = FakeVast(offers=[make_offer(1), make_offer(2)])
+    vast.lose_next_create_reply(VastError("unavailable", "timeout"))
+    vast.fail_next("list_instances", VastError("unavailable", "timeout"))
+    run = _start(db, vast)
+    assert len(vast.created) == 1
+    assert run.status == "failed"

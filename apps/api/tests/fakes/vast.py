@@ -37,10 +37,16 @@ class FakeVast:
         self.calls: list[str] = []
         self._ids = itertools.count(1000)
         self._fail: dict[str, list[Exception]] = {}
+        self._lost_reply: list[Exception] = []
 
     # --- test controls ---
     def fail_next(self, method: str, exc: Exception) -> None:
         self._fail.setdefault(method, []).append(exc)
+
+    def lose_next_create_reply(self, exc: Exception) -> None:
+        """The next create_instance rents the machine, then raises `exc` as if the reply was lost
+        (a timeout or a 5xx after Vast already created it)."""
+        self._lost_reply.append(exc)
 
     def set_state(self, instance_id: int, state: InstanceState) -> None:
         i = self.instances[instance_id]
@@ -88,6 +94,8 @@ class FakeVast:
         self.created.append(
             {"offer_id": offer_id, "image": image, "env": env, "disk_gb": disk_gb, "label": label, "onstart": onstart, "id": iid}
         )
+        if self._lost_reply:
+            raise self._lost_reply.pop(0)
         return iid
 
     async def show_instance(self, instance_id: int) -> InstanceInfo | None:
