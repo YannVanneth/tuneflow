@@ -5,12 +5,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
-from tuneflow_api.estimator import required_vram_gb
 from tuneflow_api.estimator.catalog import MODELS, get_model
-from tuneflow_api.estimator.estimate import NoOfferFits, estimate_run
+from tuneflow_api.estimator.estimate import NoOfferFits, estimate_run, offer_query
 from tuneflow_api.models import Dataset
 from tuneflow_api.providers.vast.factory import get_vast_client
-from tuneflow_api.providers.vast.types import OfferQuery, VastClient, VastError
+from tuneflow_api.providers.vast.types import VastClient, VastError
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.schemas import Estimate, EstimateRequest, ModelCard
 
@@ -50,10 +49,8 @@ async def estimate(
         raise HTTPException(400, describe("vast_not_connected").message)
 
     run_cap = float(settings.get("defaults.run_max_spend_usd"))
-    # No machine may cost more per hour than a whole run may spend.
-    query = OfferQuery(min_gpu_ram_gb=required_vram_gb(model, body.effort), max_dph_usd=run_cap)
     try:
-        offers = await vast.search_offers(query)
+        offers = await vast.search_offers(offer_query(model, body.effort, run_cap))
     except VastError as e:
         code = VAST_ERROR_CODES.get(e.code)
         raise HTTPException(400, describe(code).message if code else VAST_UNREACHABLE) from None

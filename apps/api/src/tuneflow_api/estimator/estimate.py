@@ -10,7 +10,7 @@ from tuneflow_api.estimator import (
     training_plan,
 )
 from tuneflow_api.models import Dataset, User
-from tuneflow_api.providers.vast.types import Offer
+from tuneflow_api.providers.vast.types import Offer, OfferQuery
 from tuneflow_api.runs.budget import remaining_budget_usd
 from tuneflow_api.runs.schemas import Effort, Estimate, ModelCard
 
@@ -23,6 +23,24 @@ class NoOfferFits(Exception):
 
 def usd_high(usd: float, dph_usd: float) -> float:
     return HIGH_FACTOR * usd + dph_usd * OVERHEAD_HOURS
+
+
+def disk_gb(model: ModelCard) -> float:
+    """Disk for the base model, the merged copy and the GGUF file."""
+    return max(60.0, round(model.size_b * 5 + 40))
+
+
+def offer_query(model: ModelCard, effort: Effort, team_cap_usd: float) -> OfferQuery:
+    """The Vast search behind every price: the estimate shown before starting and the rental itself use this
+    same query, so the run rents from the offers the person was priced on. No machine may cost more per hour
+    than a whole run may spend."""
+    return OfferQuery(min_gpu_ram_gb=required_vram_gb(model, effort), max_dph_usd=team_cap_usd,
+                      min_disk_gb=disk_gb(model))
+
+
+def offer_usd_high(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
+    """The pessimistic total for renting this offer, rounded like Estimate.usd_high."""
+    return round(usd_high(offer.dph_usd * expected_hours(offer, model, n_tokens, epochs), offer.dph_usd), 2)
 
 
 def _duration(hours: float) -> str:
