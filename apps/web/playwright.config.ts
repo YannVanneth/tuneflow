@@ -25,7 +25,7 @@ export default defineConfig({
   // Both specs share one install: setup.spec creates the admin and finishes the wizard, admin.spec builds on it.
   projects: [
     { name: "setup", testMatch: /setup\.spec\.ts/ },
-    { name: "admin", testMatch: /(admin|runs|new-run|demo-run|demo-files-to-training|demo-project-to-training|builds|review|canvas|projects)\.spec\.ts/, dependencies: ["setup"] },
+    { name: "admin", testMatch: /(admin|runs|new-run|demo-run|demo-files-to-training|demo-project-to-training|builds|review|canvas|projects|notifications)\.spec\.ts/, dependencies: ["setup"] },
   ],
   webServer: [
     {
