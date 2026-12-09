@@ -229,3 +229,37 @@ class BuildExample(Base):
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# --- M5: projects on the canvas, and the choices each training was started with ---------------------------
+
+
+class Workflow(Base):
+    """A project: one canvas graph (nodes + edges) a person edits and starts trainings from."""
+
+    __tablename__ = "workflows"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "wf_" + hex
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    template_id: Mapped[str] = mapped_column(String(30))  # TemplateId it started from
+    graph_json: Mapped[str] = mapped_column(Text)  # workflows.schemas.Graph
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class WorkflowRun(Base):
+    """Which project a training was started from, with the graph exactly as it was then."""
+
+    __tablename__ = "workflow_runs"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(String(40), index=True)  # no FK: deleting a project keeps its runs
+    graph_json: Mapped[str] = mapped_column(Text)
+
+
+class RunSettings(Base):
+    """A training's choices (runs.schemas.RunChoices) and Autopilot's decision at start, used for the whole run."""
+
+    __tablename__ = "run_settings"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    choices_json: Mapped[str] = mapped_column(Text)
+    decision_json: Mapped[str] = mapped_column(Text)  # autopilot.Decision

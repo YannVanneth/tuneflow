@@ -6,22 +6,23 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.core import config
-from tuneflow_api.estimator.catalog import MODELS, get_model
-from tuneflow_api.estimator.estimate import NoOfferFits, estimate_run, offer_query
-from tuneflow_api.models import Dataset
+from tuneflow_api.estimator.catalog import MODELS
+from tuneflow_api.estimator.service import (  # noqa: F401 - re-exported for older imports
+    UNKNOWN_DATASET,
+    UNKNOWN_MODEL,
+    VAST_ERROR_CODES,
+    VAST_UNREACHABLE,
+    EstimateRefused,
+    estimate_for,
+)
 from tuneflow_api.providers.vast.demo import DemoVast
 from tuneflow_api.providers.vast.factory import get_vast_client
-from tuneflow_api.providers.vast.types import VastClient, VastError
-from tuneflow_api.runs.errors import describe
+from tuneflow_api.providers.vast.types import VastClient
 from tuneflow_api.runs.schemas import Estimate, EstimateRequest, ModelCard
 from tuneflow_api.settings_service import SettingsService
 
 router = APIRouter(prefix="/api", tags=["estimates"])
 
-UNKNOWN_DATASET = "We couldn't find that training file. Upload it again, then try once more."
-UNKNOWN_MODEL = "That model is not available. Pick one from the list."
-VAST_UNREACHABLE = "Vast.ai could not be reached to check prices. Try again in a minute."
-VAST_ERROR_CODES = {"auth": "vast_key_invalid", "insufficient_credit": "vast_low_credit"}
 
 
 def vast_for(app: FastAPI, settings: SettingsService) -> VastClient | None:
@@ -50,23 +51,7 @@ def list_models(_: CurrentUser) -> list[ModelCard]:
 async def estimate(
     body: EstimateRequest, user: CurrentUser, db: DbSession, settings: Settings, vast: Vast
 ) -> Estimate:
-    dataset = db.get(Dataset, body.dataset_id)
-    if dataset is None or (dataset.user_id != user.id and user.role != "admin"):
-        raise HTTPException(400, UNKNOWN_DATASET)
-    model = get_model(body.model_id)
-    if model is None:
-        raise HTTPException(400, UNKNOWN_MODEL)
-    if vast is None:
-        raise HTTPException(400, describe("vast_not_connected").message)
-
-    run_cap = float(settings.get("defaults.run_max_spend_usd"))
     try:
-        offers = await vast.search_offers(offer_query(model, body.effort, run_cap))
-    except VastError as e:
-        code = VAST_ERROR_CODES.get(e.code)
-        raise HTTPException(400, describe(code).message if code else VAST_UNREACHABLE) from None
-
-    try:
-        return estimate_run(db, user, dataset, model, body.effort, offers, run_cap)
-    except NoOfferFits:
-        raise HTTPException(400, describe("no_gpu_available").message) from None
+        return await estimate_for(db, user, settings, vast, body)
+    except EstimateRefused as exc:
+        raise HTTPException(400, exc.message) from None

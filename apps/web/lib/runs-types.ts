@@ -28,10 +28,51 @@ export interface DatasetOut {
   n_tokens: number;
 }
 
-export interface EstimateRequest {
+export type TeachStyle = "facts" | "preference";
+export type Speed = "cheapest" | "balanced" | "fastest";
+export type Method = "qlora" | "lora";
+export type GgufQuant = "q4_k_m" | "q5_k_m" | "q8_0";
+export const AUTO = "auto";
+
+/** "Advanced settings": null means Auto. Mirrors autopilot.AdvancedSettings. */
+export interface AdvancedSettings {
+  method: Method | null;
+  epochs: number | null;
+  learning_rate: number | null;
+  lora_rank: number | null;
+  max_seq_len: number | null;
+}
+
+/** What Autopilot chose. Mirrors autopilot.Decision. */
+export interface Decision {
+  model_id: string;
+  method: Method;
+  objective: "sft" | "dpo";
+  engine: "unsloth";
+  epochs: number;
+  max_seq_len: number;
+  lora_r: number;
+  learning_rate: number;
+  batch_size: number;
+  grad_accum: number;
+  explanations: string[];
+  stepped_down: string[];
+}
+
+/** What a person chose for a training; Autopilot fills in everything left Auto. model_id may be "auto". */
+export interface RunChoices {
   dataset_id: string;
   model_id: string;
   effort: Effort;
+  style?: TeachStyle;
+  speed?: Speed;
+  advanced?: Partial<AdvancedSettings>;
+  gguf_quant?: GgufQuant | null;
+  compare?: boolean;
+}
+
+export interface EstimateRequest extends RunChoices {
+  max_spend_usd?: number | null;
 }
 
 export interface Estimate {
@@ -44,6 +85,7 @@ export interface Estimate {
   fits_run_cap: boolean;
   remaining_budget_usd: number;
   fits_monthly_budget: boolean;
+  decision?: Decision | null;
 }
 
 /** GET /api/runs/limits: what a new training must fit, readable by everyone signed in. */
@@ -54,11 +96,8 @@ export interface RunLimits {
   demo_gpu: boolean;
 }
 
-export interface NewRun {
+export interface NewRun extends RunChoices {
   name: string;
-  dataset_id: string;
-  model_id: string;
-  effort: Effort;
   max_spend_usd: number;
   hf_repo: string | null;
 }

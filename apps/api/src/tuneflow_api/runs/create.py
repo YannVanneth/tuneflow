@@ -1,0 +1,83 @@
+"""Creating a training: every rule and limit checked in one place, shared by POST /api/runs and project Start."""
+
+import logging
+import secrets
+from collections.abc import Awaitable, Callable
+
+from sqlalchemy.orm import Session
+
+from tuneflow_api.core import config
+from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.hf_repos import RepoRefused, claim_repo
+from tuneflow_api.models import Dataset, Run, User
+from tuneflow_api.runs.errors import describe
+from tuneflow_api.runs.lifecycle import available_budget_usd, finalize
+from tuneflow_api.runs.schemas import NewRun
+from tuneflow_api.settings_service import SettingsService
+
+log = logging.getLogger(__name__)
+
+Enqueue = Callable[[str, str], Awaitable[None]]
+WORKER_DOWN = "The app's background worker isn't reachable right now. Wait a minute and try again."
+NO_DESTINATION = "Choose where to save your trained AI before starting."
+HF_NOT_SET_UP = "Saving to Hugging Face is not set up yet. Ask your admin to connect it in Settings."
+
+
+class RunRefused(Exception):
+    """A new training was refused; `message` is a plain sentence for the person."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def money(usd: float) -> str:
+    return f"${usd:,.2f}"
+
+
+async def create_run_for(db: Session, user: User, settings: SettingsService, enqueue: Enqueue, body: NewRun) -> Run:
+    """Check a new training against every rule and limit, store it and queue it. Raises RunRefused (plain message)."""
+    if not settings.get("vast.api_key") and not config.DEMO_GPU:
+        raise RunRefused(400, describe("vast_not_connected").message)
+    dataset = db.get(Dataset, body.dataset_id)
+    if dataset is None or dataset.user_id != user.id:
+        raise RunRefused(400, "We couldn't find that training file. Upload it again and try once more.")
+    if get_model(body.model_id) is None:
+        raise RunRefused(400, "That model isn't available. Pick one of the offered models.")
+    # A run that saves nowhere is paid for and then thrown away with the machine. (Demo mode rents and
+    # charges nothing, so a demo may run without a destination.)
+    if not body.hf_repo and not config.DEMO_GPU:
+        raise RunRefused(400, NO_DESTINATION)
+    hf_token = settings.get("huggingface.fallback_token")
+    if body.hf_repo and not hf_token:
+        raise RunRefused(400, HF_NOT_SET_UP)
+    team_cap = float(settings.get("defaults.run_max_spend_usd"))
+    if body.max_spend_usd > team_cap + 1e-9:
+        raise RunRefused(400, f"The spending limit can be at most {money(team_cap)} for one training. "
+                                 "Lower it and try again.")
+    available = available_budget_usd(db, user)
+    if body.max_spend_usd > available + 1e-9:
+        raise RunRefused(400, f"This training could spend up to {money(body.max_spend_usd)}, but only "
+                                 f"{money(available)} of your monthly budget is free. Lower the spending limit "
+                                 "or ask your admin to raise your budget.")
+
+    if body.hf_repo and not config.DEMO_GPU:  # a demo uploads nothing
+        # The team token reaches many repositories: never let one person overwrite someone else's.
+        try:
+            await claim_repo(db, user, body.hf_repo.strip(), hf_token)
+        except RepoRefused as exc:
+            raise RunRefused(400, str(exc)) from None
+
+    run = Run(id="run_" + secrets.token_hex(8), user_id=user.id, name=body.name.strip() or "Training",
+              dataset_id=dataset.id, model_id=body.model_id, effort=body.effort, status="queued",
+              cost_cap_usd=body.max_spend_usd, hf_repo=(body.hf_repo or "").strip() or None)
+    db.add(run)
+    db.commit()
+    try:
+        await enqueue("start_run", run.id)
+    except Exception as exc:  # noqa: BLE001 - Redis down: don't leave a run that will never start
+        log.warning("could not queue run %s: %s", run.id, exc)
+        finalize(db, run, "failed", "unknown", f"could not queue the job: {type(exc).__name__}")
+        raise RunRefused(503, WORKER_DOWN) from None
+    return run

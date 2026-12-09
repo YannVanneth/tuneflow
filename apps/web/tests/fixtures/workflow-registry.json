@@ -1,0 +1,864 @@
+{
+  "node_types": [
+    {
+      "type": "data",
+      "category": "data",
+      "label": "Your training data",
+      "help": "The examples your AI learns from. Make them from your documents, or use a file you already have.",
+      "icon": "IconFiles",
+      "required": true,
+      "max_count": 1,
+      "order": 0,
+      "fields": [
+        {
+          "key": "dataset_id",
+          "label": "Training file",
+          "help": "Pick a training file, or make one from your documents.",
+          "kind": "dataset",
+          "group": "simple",
+          "default": null,
+          "auto_allowed": false,
+          "options": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "type": "brain",
+      "category": "brain",
+      "label": "Choose a brain",
+      "help": "The AI model you start from. Auto picks one that fits your data and budget.",
+      "icon": "IconBrain",
+      "required": true,
+      "max_count": 1,
+      "order": 1,
+      "fields": [
+        {
+          "key": "model_id",
+          "label": "Brain",
+          "help": "Bigger brains give better answers but cost more.",
+          "kind": "model",
+          "group": "simple",
+          "default": "auto",
+          "auto_allowed": true,
+          "options": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "type": "teach",
+      "category": "teach",
+      "label": "Teach",
+      "help": "Your AI practises on the examples until it answers the way they do.",
+      "icon": "IconSchool",
+      "required": true,
+      "max_count": 1,
+      "order": 2,
+      "fields": [
+        {
+          "key": "style",
+          "label": "What to learn",
+          "help": null,
+          "kind": "select",
+          "group": "simple",
+          "default": "facts",
+          "auto_allowed": false,
+          "options": [
+            {
+              "value": "facts",
+              "label": "Learn facts & answers",
+              "hint": "Learn to answer like your examples."
+            },
+            {
+              "value": "preference",
+              "label": "Prefer better answers",
+              "hint": "Learn from pairs of a better and a worse answer."
+            }
+          ],
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "effort",
+          "label": "How carefully",
+          "help": null,
+          "kind": "slider",
+          "group": "simple",
+          "default": "standard",
+          "auto_allowed": false,
+          "options": [
+            {
+              "value": "quick",
+              "label": "Quick",
+              "hint": "Fastest and cheapest. Good for a first try."
+            },
+            {
+              "value": "standard",
+              "label": "Standard",
+              "hint": "A good balance for most projects."
+            },
+            {
+              "value": "thorough",
+              "label": "Thorough",
+              "hint": "Learns more carefully. Takes longer and costs more."
+            }
+          ],
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "method",
+          "label": "Training method",
+          "help": "QLoRA uses less GPU memory; LoRA is a little more accurate on bigger GPUs.",
+          "kind": "select",
+          "group": "advanced",
+          "default": null,
+          "auto_allowed": true,
+          "options": [
+            {
+              "value": "qlora",
+              "label": "QLoRA (4-bit)",
+              "hint": null
+            },
+            {
+              "value": "lora",
+              "label": "LoRA (16-bit)",
+              "hint": null
+            }
+          ],
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "epochs",
+          "label": "Epochs",
+          "help": "How many times the AI goes through all the examples.",
+          "kind": "number",
+          "group": "advanced",
+          "default": null,
+          "auto_allowed": true,
+          "options": null,
+          "min": 0.5,
+          "max": 10.0,
+          "step": 0.5,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "learning_rate",
+          "label": "Learning rate",
+          "help": null,
+          "kind": "number",
+          "group": "advanced",
+          "default": null,
+          "auto_allowed": true,
+          "options": null,
+          "min": 1e-06,
+          "max": 0.001,
+          "step": 1e-05,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "lora_rank",
+          "label": "LoRA rank",
+          "help": null,
+          "kind": "number",
+          "group": "advanced",
+          "default": null,
+          "auto_allowed": true,
+          "options": null,
+          "min": 4.0,
+          "max": 128.0,
+          "step": 4.0,
+          "unit": null,
+          "placeholder": null
+        },
+        {
+          "key": "max_seq_len",
+          "label": "Max sequence length",
+          "help": null,
+          "kind": "number",
+          "group": "advanced",
+          "default": null,
+          "auto_allowed": true,
+          "options": null,
+          "min": 512.0,
+          "max": 8192.0,
+          "step": 512.0,
+          "unit": "tokens",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "type": "compute",
+      "category": "compute",
+      "label": "GPU & budget",
+      "help": "We rent a computer with a strong graphics card for the training and give it back when done.",
+      "icon": "IconCpu",
+      "required": true,
+      "max_count": 1,
+      "order": 3,
+      "fields": [
+        {
+          "key": "max_spend_usd",
+          "label": "Most this training may spend",
+          "help": "Training stops before it spends more than this. Auto uses your team's limit.",
+          "kind": "money",
+          "group": "simple",
+          "default": null,
+          "auto_allowed": true,
+          "options": null,
+          "min": 0.5,
+          "max": null,
+          "step": 0.5,
+          "unit": "$",
+          "placeholder": null
+        },
+        {
+          "key": "speed",
+          "label": "Prefer",
+          "help": null,
+          "kind": "select",
+          "group": "simple",
+          "default": "cheapest",
+          "auto_allowed": false,
+          "options": [
+            {
+              "value": "cheapest",
+              "label": "Cheapest",
+              "hint": "The lowest total price."
+            },
+            {
+              "value": "balanced",
+              "label": "Balanced",
+              "hint": "A little more money to finish sooner."
+            },
+            {
+              "value": "fastest",
+              "label": "Fastest",
+              "hint": "Finish as soon as possible."
+            }
+          ],
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "type": "check",
+      "category": "check",
+      "label": "Check quality",
+      "help": "Asks your test questions before and after training so you can compare the answers.",
+      "icon": "IconChecklist",
+      "required": false,
+      "max_count": 1,
+      "order": 4,
+      "fields": [
+        {
+          "key": "compare",
+          "label": "Compare before and after",
+          "help": null,
+          "kind": "toggle",
+          "group": "simple",
+          "default": true,
+          "auto_allowed": false,
+          "options": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "type": "save_hf",
+      "category": "save",
+      "label": "Save to Hugging Face",
+      "help": "Keeps your trained AI in a private Hugging Face repository.",
+      "icon": "IconCloudUpload",
+      "required": false,
+      "max_count": 1,
+      "order": 5,
+      "fields": [
+        {
+          "key": "repo",
+          "label": "Repository",
+          "help": "Where to save it, as owner/name.",
+          "kind": "text",
+          "group": "simple",
+          "default": null,
+          "auto_allowed": false,
+          "options": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": "your-name/my-support-ai"
+        }
+      ]
+    },
+    {
+      "type": "save_gguf",
+      "category": "save",
+      "label": "Make it run on my computer",
+      "help": "Makes a file you can open in Ollama or LM Studio.",
+      "icon": "IconDeviceLaptop",
+      "required": false,
+      "max_count": 1,
+      "order": 5,
+      "fields": [
+        {
+          "key": "quant",
+          "label": "Size",
+          "help": null,
+          "kind": "select",
+          "group": "simple",
+          "default": null,
+          "auto_allowed": true,
+          "options": [
+            {
+              "value": "q4_k_m",
+              "label": "Small",
+              "hint": "Fits most laptops."
+            },
+            {
+              "value": "q5_k_m",
+              "label": "Medium",
+              "hint": "A bit better, a bit bigger."
+            },
+            {
+              "value": "q8_0",
+              "label": "Large",
+              "hint": "Best quality, needs more memory."
+            }
+          ],
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": "answer_questions",
+      "label": "Answer questions about my documents",
+      "hint": "Your AI learns the facts in your files and answers questions about them.",
+      "icon": "IconMessageQuestion",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "data",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n2",
+            "type": "brain",
+            "position": {
+              "x": 280.0,
+              "y": 120.0
+            },
+            "config": {
+              "model_id": "auto"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "teach",
+            "position": {
+              "x": 560.0,
+              "y": 120.0
+            },
+            "config": {
+              "style": "facts",
+              "effort": "standard"
+            }
+          },
+          {
+            "id": "n4",
+            "type": "compute",
+            "position": {
+              "x": 840.0,
+              "y": 120.0
+            },
+            "config": {
+              "speed": "cheapest"
+            }
+          },
+          {
+            "id": "n5",
+            "type": "check",
+            "position": {
+              "x": 1120.0,
+              "y": 120.0
+            },
+            "config": {
+              "compare": true
+            }
+          },
+          {
+            "id": "n6",
+            "type": "save_gguf",
+            "position": {
+              "x": 1400.0,
+              "y": 120.0
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "en1-n2",
+            "source": "n1",
+            "target": "n2"
+          },
+          {
+            "id": "en2-n3",
+            "source": "n2",
+            "target": "n3"
+          },
+          {
+            "id": "en3-n4",
+            "source": "n3",
+            "target": "n4"
+          },
+          {
+            "id": "en4-n5",
+            "source": "n4",
+            "target": "n5"
+          },
+          {
+            "id": "en5-n6",
+            "source": "n5",
+            "target": "n6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "brand_voice",
+      "label": "Talk in my brand's style",
+      "hint": "Your AI writes and replies the way your company does.",
+      "icon": "IconSpeakerphone",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "data",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n2",
+            "type": "brain",
+            "position": {
+              "x": 280.0,
+              "y": 120.0
+            },
+            "config": {
+              "model_id": "auto"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "teach",
+            "position": {
+              "x": 560.0,
+              "y": 120.0
+            },
+            "config": {
+              "style": "facts",
+              "effort": "thorough"
+            }
+          },
+          {
+            "id": "n4",
+            "type": "compute",
+            "position": {
+              "x": 840.0,
+              "y": 120.0
+            },
+            "config": {
+              "speed": "cheapest"
+            }
+          },
+          {
+            "id": "n5",
+            "type": "check",
+            "position": {
+              "x": 1120.0,
+              "y": 120.0
+            },
+            "config": {
+              "compare": true
+            }
+          },
+          {
+            "id": "n6",
+            "type": "save_gguf",
+            "position": {
+              "x": 1400.0,
+              "y": 120.0
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "en1-n2",
+            "source": "n1",
+            "target": "n2"
+          },
+          {
+            "id": "en2-n3",
+            "source": "n2",
+            "target": "n3"
+          },
+          {
+            "id": "en3-n4",
+            "source": "n3",
+            "target": "n4"
+          },
+          {
+            "id": "en4-n5",
+            "source": "n4",
+            "target": "n5"
+          },
+          {
+            "id": "en5-n6",
+            "source": "n5",
+            "target": "n6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "support_bot",
+      "label": "Customer support",
+      "hint": "Your AI helps customers the way your best support person would.",
+      "icon": "IconHeadset",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "data",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n2",
+            "type": "brain",
+            "position": {
+              "x": 280.0,
+              "y": 120.0
+            },
+            "config": {
+              "model_id": "auto"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "teach",
+            "position": {
+              "x": 560.0,
+              "y": 120.0
+            },
+            "config": {
+              "style": "facts",
+              "effort": "standard"
+            }
+          },
+          {
+            "id": "n4",
+            "type": "compute",
+            "position": {
+              "x": 840.0,
+              "y": 120.0
+            },
+            "config": {
+              "speed": "cheapest"
+            }
+          },
+          {
+            "id": "n5",
+            "type": "check",
+            "position": {
+              "x": 1120.0,
+              "y": 120.0
+            },
+            "config": {
+              "compare": true
+            }
+          },
+          {
+            "id": "n6",
+            "type": "save_gguf",
+            "position": {
+              "x": 1400.0,
+              "y": 120.0
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "en1-n2",
+            "source": "n1",
+            "target": "n2"
+          },
+          {
+            "id": "en2-n3",
+            "source": "n2",
+            "target": "n3"
+          },
+          {
+            "id": "en3-n4",
+            "source": "n3",
+            "target": "n4"
+          },
+          {
+            "id": "en4-n5",
+            "source": "n4",
+            "target": "n5"
+          },
+          {
+            "id": "en5-n6",
+            "source": "n5",
+            "target": "n6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "extract_classify",
+      "label": "Sort or pull out information",
+      "hint": "Your AI puts text into categories or picks out details.",
+      "icon": "IconFilter",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "data",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n2",
+            "type": "brain",
+            "position": {
+              "x": 280.0,
+              "y": 120.0
+            },
+            "config": {
+              "model_id": "auto"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "teach",
+            "position": {
+              "x": 560.0,
+              "y": 120.0
+            },
+            "config": {
+              "style": "facts",
+              "effort": "quick"
+            }
+          },
+          {
+            "id": "n4",
+            "type": "compute",
+            "position": {
+              "x": 840.0,
+              "y": 120.0
+            },
+            "config": {
+              "speed": "cheapest"
+            }
+          },
+          {
+            "id": "n5",
+            "type": "check",
+            "position": {
+              "x": 1120.0,
+              "y": 120.0
+            },
+            "config": {
+              "compare": true
+            }
+          },
+          {
+            "id": "n6",
+            "type": "save_gguf",
+            "position": {
+              "x": 1400.0,
+              "y": 120.0
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "en1-n2",
+            "source": "n1",
+            "target": "n2"
+          },
+          {
+            "id": "en2-n3",
+            "source": "n2",
+            "target": "n3"
+          },
+          {
+            "id": "en3-n4",
+            "source": "n3",
+            "target": "n4"
+          },
+          {
+            "id": "en4-n5",
+            "source": "n4",
+            "target": "n5"
+          },
+          {
+            "id": "en5-n6",
+            "source": "n5",
+            "target": "n6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom",
+      "label": "Something else",
+      "hint": "Start with the basic steps and set them up yourself.",
+      "icon": "IconSparkles",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "data",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n2",
+            "type": "brain",
+            "position": {
+              "x": 280.0,
+              "y": 120.0
+            },
+            "config": {
+              "model_id": "auto"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "teach",
+            "position": {
+              "x": 560.0,
+              "y": 120.0
+            },
+            "config": {}
+          },
+          {
+            "id": "n4",
+            "type": "compute",
+            "position": {
+              "x": 840.0,
+              "y": 120.0
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "en1-n2",
+            "source": "n1",
+            "target": "n2"
+          },
+          {
+            "id": "en2-n3",
+            "source": "n2",
+            "target": "n3"
+          },
+          {
+            "id": "en3-n4",
+            "source": "n3",
+            "target": "n4"
+          }
+        ]
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "llama-3.2-3b",
+      "label": "Small & cheap",
+      "hint": "Fast and low-cost. Good for focused tasks and small data.",
+      "hf_id": "unsloth/Llama-3.2-3B-Instruct",
+      "size_b": 3.2,
+      "min_vram_gb": 12.0,
+      "license": "Llama 3.2 Community License"
+    },
+    {
+      "id": "qwen-2.5-7b",
+      "label": "Balanced",
+      "hint": "A good mix of quality and cost for most projects. Handles many languages.",
+      "hf_id": "unsloth/Qwen2.5-7B-Instruct",
+      "size_b": 7.6,
+      "min_vram_gb": 16.0,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "qwen-2.5-14b",
+      "label": "Smart",
+      "hint": "The best answers. Costs more and takes longer.",
+      "hf_id": "unsloth/Qwen2.5-14B-Instruct",
+      "size_b": 14.8,
+      "min_vram_gb": 24.0,
+      "license": "Apache-2.0"
+    }
+  ]
+}
