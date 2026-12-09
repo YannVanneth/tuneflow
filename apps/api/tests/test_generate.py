@@ -188,8 +188,8 @@ def test_generation_stops_at_budget(env):
 
     est, plan = make_estimate(db, b, db.get(User, b.user_id), SettingsService(db, env.state.keys), 30)
     db.close()
-    # The cap is the estimate's high figure with 20% room, or the budget left if that is smaller.
-    assert plan.cap_usd == pytest.approx(min(est.usd_high * 1.2, est.remaining_budget_usd))
+    # The cap is the estimate's high figure (the "at most" people see), or the budget left if that is smaller.
+    assert plan.cap_usd == pytest.approx(min(est.usd_high, est.remaining_budget_usd))
     assert est.usd_high > 0
 
     # FakeLlm's real cost of a call stays under the estimate's high figure for it.

@@ -278,12 +278,14 @@ async def more_like_this(build_id: str, body: MoreLikeThis, user: CurrentUser, d
     user_msg = more_like_prompt(b.goal, chunk.text if chunk else None, chunk.heading if chunk else None,
                                 source.name if source else None, example, body.n)
     system = system_prompt(b.goal)
-    high = call_usd(_known_price(settings), count_tokens(system + user_msg) * 1.5, body.n * MORE_OUT_TOKENS * 2 + 1000)
+    max_tokens = min(16000, body.n * MORE_OUT_TOKENS * 3 + 4000)
+    # Reserve the longest answer the call may return, so it can't cost more than was checked.
+    high = call_usd(_known_price(settings), count_tokens(system + user_msg) * 1.5, max_tokens)
     if high > available_budget_usd(db, _owner(db, b)):
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     try:
         result = await llm.generate_json(system=system, user=user_msg, schema=GeneratedExamples,
-                                         max_tokens=min(16000, body.n * MORE_OUT_TOKENS * 3 + 4000))
+                                         max_tokens=max_tokens)
     except LlmError as exc:
         lost = float(getattr(exc, "cost_usd", 0.0))
         b.gen_cost_usd = (b.gen_cost_usd or 0.0) + lost

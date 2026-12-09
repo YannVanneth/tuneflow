@@ -156,8 +156,8 @@ export const KM_BUILDS: Record<string, string> = {
   "Make examples": "បង្កើតឧទាហរណ៍",
   "Make examples ({usd})": "បង្កើតឧទាហរណ៍ ({usd})",
   "Make about {n} examples?": "បង្កើតឧទាហរណ៍ប្រហែល {n}?",
-  "This costs about {usd} (at most about {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.":
-    "វាចំណាយប្រហែល {usd} (ច្រើនបំផុតប្រហែល {high}) ហើយចំណាយពេល{time}។ វាកាត់ចេញពីថវិកាប្រចាំខែរបស់អ្នក ហើយឈប់មុនពេលលើសវា។",
+  "This costs about {usd} (at most {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.":
+    "វាចំណាយប្រហែល {usd} (ច្រើនបំផុត {high}) ហើយចំណាយពេល{time}។ វាកាត់ចេញពីថវិកាប្រចាំខែរបស់អ្នក ហើយឈប់មុនពេលលើសវា។",
   "Making examples could not start. Please try again.": "មិនអាចចាប់ផ្តើមបង្កើតឧទាហរណ៍បានទេ។ សូមព្យាយាមម្តងទៀត។",
 
   // Progress and result

@@ -398,3 +398,57 @@ def test_i5_more_like_this_refuses_with_an_unknown_price(app, client, member, fa
     r = client.post(f"/api/builds/{bid}/examples/more", json={"example_id": ex})
     assert r.status_code == 400 and r.json()["detail"] == BUILD_ERRORS["price_unknown"]
     assert fake.requests == []
+
+
+# --- I6: "at most" is the real cap, and one call can't cost more than it reserved -------------------------
+
+
+def estimate_and_plan(app, uid, target=30):
+    from tuneflow_api.builds.estimate import make_estimate
+    from tuneflow_api.settings_service import SettingsService
+
+    db = session(app)
+    b = db.get(DatasetBuild, "bld_test") or make_build(db, db.get(User, uid), n_sources=2, chunks_per_source=3)
+    try:
+        return make_estimate(db, b, db.get(User, uid), SettingsService(db, app.state.keys), target)
+    finally:
+        db.close()
+
+
+def test_i6_the_most_shown_is_the_cap_generation_keeps(app, client, member):
+    from tuneflow_api.builds.estimate import EXPLAIN
+
+    est, plan = estimate_and_plan(app, member)
+    assert est.fits_monthly_budget
+    assert plan.cap_usd == pytest.approx(est.usd_high)
+    assert plan.cap_usd >= sum(plan.call_high_usd.values()) - 1e-12  # the planned calls all fit
+    assert EXPLAIN["priced"].format(model=est.model, usd=f"{est.usd_high:.2f}") in est.explanations
+    assert round(est.usd_high, 2) == est.usd_high  # whole cents: the web shows the same number
+
+
+def test_i6_each_call_reserves_its_longest_possible_answer(app, client, member):
+    from tuneflow_api.builds.estimate import call_usd
+    from tuneflow_api.llm.prices import price_for
+
+    _, plan = estimate_and_plan(app, member)
+    longest_answer = call_usd(price_for("claude-haiku-5-5"), 0, plan.max_tokens)
+    assert all(high >= longest_answer for high in plan.call_high_usd.values())
+
+
+def test_i6_more_like_this_reserves_its_longest_possible_answer(app, client, member, fake):
+    from tests.helpers_runs import login_admin
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+
+    login_admin(client)
+    client.put("/api/settings/llm", json={"provider": "anthropic", "api_key": "sk-ant-x", "model": "claude-haiku-5-5",
+                                         "input_usd_per_mtok": 1.0, "output_usd_per_mtok": 1000.0})
+    login(client, "m@example.com")
+    bid = build_for(app, member, status="reviewing")
+    db = session(app)
+    ex = add_examples(db, bid, 12)[0].id
+    db.get(User, member).monthly_budget_usd = 3.0  # less than 1 example's longest answer (4900 tokens = $4.90)
+    db.commit()
+    db.close()
+    r = client.post(f"/api/builds/{bid}/examples/more", json={"example_id": ex, "n": 1})
+    assert r.status_code == 400 and r.json()["detail"] == BUILD_ERRORS["over_monthly_budget"]
+    assert fake.requests == []

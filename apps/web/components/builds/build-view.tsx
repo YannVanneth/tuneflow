@@ -189,7 +189,7 @@ export function BuildView({ id }: { id: string }) {
         {estimate && (
           <div className="flex flex-col gap-4">
             <p className="text-sm leading-relaxed text-neutral-600">
-              {t("This costs about {usd} (at most about {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.",
+              {t("This costs about {usd} (at most {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.",
                 { usd: usd(estimate.usd), high: usd(estimate.usd_high), time: minutesInWords(estimate.minutes, t, num) })}
             </p>
             {startError && <p role="alert" className="text-[13px] font-medium text-red-600">{t(startError)}</p>}
