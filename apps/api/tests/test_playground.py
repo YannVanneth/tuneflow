@@ -33,8 +33,29 @@ from tests.helpers_runs import (
 )
 from tuneflow_api.core.instance_key import install_id as install_id_for
 from tuneflow_api.models import Artifact
+from tuneflow_api.playground import cache as playground_cache
 from tuneflow_api.routers.estimates import get_vast as vast_dep
 from tuneflow_api.runs import budget, lifecycle
+
+PUBLIC_HF_IP = "93.184.216.34"
+
+
+@pytest.fixture(autouse=True)
+def _playground_dns(monkeypatch):
+    table: dict[str, list[str]] = {
+        "huggingface.co": [PUBLIC_HF_IP],
+        "cdn-lfs.hf.co": [PUBLIC_HF_IP],
+        "drive.google.com": [PUBLIC_HF_IP],
+        "private.hf.co": ["127.0.0.1"],
+    }
+
+    def fake_resolve(host: str, port: int) -> list[str]:
+        if host not in table:
+            raise OSError(f"unmocked host {host}")
+        return table[host]
+
+    monkeypatch.setattr(playground_cache, "resolve_host", fake_resolve)
+    return table
 
 
 def _ready_run(
@@ -88,13 +109,13 @@ def test_gguf_cache_downloads_once_and_evicts_lru(tmp_path):
     from tuneflow_api.playground.cache import ensure_cached_gguf
 
     cache_dir = tmp_path / "playground"
-    route_a = respx.get("https://huggingface.co/alice/a/resolve/main/a.gguf").mock(
+    route_a = respx.get(f"https://{PUBLIC_HF_IP}/alice/a/resolve/main/a.gguf").mock(
         return_value=httpx.Response(200, content=b"A" * 60)
     )
-    route_b = respx.get("https://huggingface.co/alice/b/resolve/main/b.gguf").mock(
+    route_b = respx.get(f"https://{PUBLIC_HF_IP}/alice/b/resolve/main/b.gguf").mock(
         return_value=httpx.Response(200, content=b"B" * 60)
     )
-    route_c = respx.get("https://huggingface.co/alice/c/resolve/main/c.gguf").mock(
+    route_c = respx.get(f"https://{PUBLIC_HF_IP}/alice/c/resolve/main/c.gguf").mock(
         return_value=httpx.Response(200, content=b"C" * 60)
     )
 
@@ -191,7 +212,7 @@ def test_cpu_session_lifecycle_one_at_a_time_and_idle_stop(app, client, db, data
     run_a = _ready_run(db, admin, data_dir, run_id="run_cpu_a")
     run_b = _ready_run(db, member, data_dir, run_id="run_cpu_b")
 
-    respx.get("https://huggingface.co/alice/support-bot/resolve/main/model-q4_k_m.gguf").mock(
+    respx.get(f"https://{PUBLIC_HF_IP}/alice/support-bot/resolve/main/model-q4_k_m.gguf").mock(
         return_value=httpx.Response(200, content=b"GGUF-FAKE-BYTES")
     )
 
@@ -249,7 +270,7 @@ def test_chat_streaming_proxy_with_fake_backend(app, client, db, data_dir):
     admin = db.query(User).filter(User.role == "admin").one()
     run = _ready_run(db, admin, data_dir, run_id="run_stream")
 
-    respx.get("https://huggingface.co/alice/support-bot/resolve/main/model-q4_k_m.gguf").mock(
+    respx.get(f"https://{PUBLIC_HF_IP}/alice/support-bot/resolve/main/model-q4_k_m.gguf").mock(
         return_value=httpx.Response(200, content=b"GGUF-FAKE-BYTES")
     )
     sse_payload = (
@@ -488,3 +509,86 @@ def test_playground_authz_visibility_and_owner_only_gpu(app, client, db, data_di
     assert st_owner["gpu"]["can_start"] is True
     r_ok = client.post(f"/api/runs/{run.id}/playground/start", json={"mode": "gpu"})
     assert r_ok.status_code == 200
+
+
+# --- 7. Security fixes (S1 SSRF & S2 session ownership) -------------------------------------------
+
+
+@respx.mock
+def test_gguf_ssrf_blocks_metadata_uri_and_private_redirect(tmp_path, db, data_dir):
+    from tuneflow_api.models import User
+    from tuneflow_api.playground.cache import ensure_cached_gguf, find_gguf_url
+
+    user = User(email="ssrf@example.com", name="SSRF", password_hash="x", role="member", monthly_budget_usd=20.0)
+    db.add(user)
+    db.commit()
+    run = _ready_run(db, user, data_dir, run_id="run_ssrf", gguf_uri="http://169.254.169.254/latest/meta-data/")
+    arts = db.query(Artifact).filter(Artifact.run_id == run.id).all()
+
+    # 1. Hostile metadata URI must never be returned by find_gguf_url.
+    assert find_gguf_url(run, arts) is None
+
+    # 2. Direct call to ensure_cached_gguf with metadata URI is refused with a plain message.
+    meta_route = respx.get("http://169.254.169.254/x").mock(return_value=httpx.Response(200, content=b"secret"))
+    with pytest.raises(ValueError) as exc1:
+        ensure_cached_gguf(tmp_path / "cache1", "run_ssrf", "http://169.254.169.254/x")
+    assert not meta_route.called
+    assert "not allowed" in str(exc1.value).lower() or "https" in str(exc1.value).lower()
+
+    # 3. Redirect from an allowed host to a private IP (literal or DNS-resolved) is refused with a plain message.
+    respx.get(f"https://{PUBLIC_HF_IP}/alice/a/resolve/main/a.gguf").mock(
+        return_value=httpx.Response(302, headers={"Location": "https://127.0.0.1/secret"})
+    )
+    priv_route = respx.get("https://127.0.0.1/secret").mock(return_value=httpx.Response(200, content=b"secret"))
+    with pytest.raises(ValueError) as exc2:
+        ensure_cached_gguf(tmp_path / "cache2", "run_redir", "https://huggingface.co/alice/a/resolve/main/a.gguf")
+    assert not priv_route.called
+    assert "private" in str(exc2.value).lower() or "allowed" in str(exc2.value).lower()
+
+    respx.get(f"https://{PUBLIC_HF_IP}/alice/b/resolve/main/b.gguf").mock(
+        return_value=httpx.Response(302, headers={"Location": "https://private.hf.co/secret.gguf"})
+    )
+    with pytest.raises(ValueError) as exc3:
+        ensure_cached_gguf(tmp_path / "cache3", "run_redir2", "https://huggingface.co/alice/b/resolve/main/b.gguf")
+    assert "private" in str(exc3.value).lower()
+
+
+@respx.mock
+def test_admin_cannot_chat_or_stop_members_playground_session(app, client, db, data_dir):
+    from tuneflow_api.models import PlaygroundSession, User
+
+    setup_admin(client)
+    connect_vast(client)
+    owner_id = add_member(client, "member_owner@example.com", budget=20.0)
+    vast = FakeVast(offers=[make_offer(11, "RTX 4090", 24, 0.40)])
+    _set_vast(app, vast)
+
+    owner = db.get(User, owner_id)
+    run = _ready_run(db, owner, data_dir, run_id="run_s2", model_id="llama-3.2-3b")
+
+    # Owner starts a paid GPU session and it becomes ready.
+    login(client, "member_owner@example.com")
+    r_start = client.post(f"/api/runs/{run.id}/playground/start", json={"mode": "gpu"})
+    assert r_start.status_code == 200, r_start.text
+    pg = db.query(PlaygroundSession).filter(PlaygroundSession.run_id == run.id).one()
+    pg.status = "ready"
+    pg.backend_url = "http://203.0.113.50:8000"
+    db.commit()
+
+    proxy_route = respx.post("http://203.0.113.50:8000/v1/chat/completions").mock(
+        return_value=httpx.Response(200, content=b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n')
+    )
+
+    # Admin can see the run, but must get 404 when trying to chat on or stop the owner's session.
+    login_admin(client)
+    r_chat = client.post(
+        f"/api/runs/{run.id}/playground/chat",
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r_chat.status_code == 404
+    assert not proxy_route.called
+
+    r_stop = client.post(f"/api/runs/{run.id}/playground/stop")
+    assert r_stop.status_code == 404
+    db.refresh(pg)
+    assert pg.status == "ready"

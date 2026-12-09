@@ -7,7 +7,7 @@
 
 import { IconPlus, IconWifiOff } from "@tabler/icons-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card, EmptyState, PAGE, PageHeader, Segmented, Spinner } from "@/components/kit";
 import { Romduol } from "@/components/romduol";
 import { LinkButton } from "@/components/runs/bits";
@@ -21,6 +21,7 @@ import type { RunSummary } from "@/lib/runs-types";
 const REFRESH_MS = 5000;
 const MAX_RETRY_MS = 60_000;
 const PAGE_SIZE = 20;
+const MAX_API_LIMIT = 100;
 
 type StatusFilter = "all" | "running" | "done" | "failed" | "stopped";
 const FILTERS: { value: StatusFilter; label: string }[] = [
@@ -28,39 +29,63 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "failed", label: "Failed" }, { value: "stopped", label: "Stopped" },
 ];
 
-/** GET /api/runs for the first `shown` trainings with this status, plus one more to know whether there are more. */
-function listUrl(status: StatusFilter, shown: number): string {
-  return `/api/runs?limit=${shown + 1}&status=${status}`;
+/** GET /api/runs for one page starting at `offset`, plus one extra row to know whether more exist. */
+function pageUrl(status: StatusFilter, offset: number, size: number = PAGE_SIZE): string {
+  return `/api/runs?limit=${size + 1}&offset=${offset}&status=${status}`;
+}
+
+/** Fetch `total` items in chunks that never exceed the API's limit cap. */
+async function fetchUpTo(status: StatusFilter, total: number): Promise<{ page: RunSummary[]; more: boolean }> {
+  const out: RunSummary[] = [];
+  const seen = new Set<string>();
+  let offset = 0;
+  let more = false;
+  while (offset < total) {
+    const chunk = Math.min(total - offset, MAX_API_LIMIT);
+    const list = await api<RunSummary[]>(pageUrl(status, offset, chunk));
+    for (const r of list.slice(0, chunk)) {
+      if (!seen.has(r.id)) {
+        seen.add(r.id);
+        out.push(r);
+      }
+    }
+    more = list.length > chunk;
+    if (!more) break;
+    offset += chunk;
+  }
+  return { page: out, more };
 }
 
 export default function Runs() {
   const { t } = useI18n();
   const still = useReducedMotion();
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [shown, setShown] = useState(PAGE_SIZE);
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const countRef = useRef(PAGE_SIZE);
+  const genRef = useRef(0);
 
   useEffect(() => {
+    const gen = ++genRef.current;
+    countRef.current = PAGE_SIZE;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     setLoading(true);
     const load = async () => {
       try {
-        const list = await api<RunSummary[]>(listUrl(status, shown));
-        if (!alive) return;
+        const { page, more: hasMore } = await fetchUpTo(status, countRef.current);
+        if (!alive || gen !== genRef.current) return;
         failures = 0;
-        const page = list.slice(0, shown);
         setRuns(page);
-        setMore(list.length > shown);
+        setMore(hasMore);
         setError(null);
         setLoading(false);
         if (page.some((r) => !isFinal(r.status))) timer = setTimeout(load, REFRESH_MS);
       } catch (e) {
-        if (!alive) return;
+        if (!alive || gen !== genRef.current) return;
         failures++;
         setLoading(false);
         setError(e instanceof ApiError ? e.message : "The list of trainings could not be loaded.");
@@ -69,12 +94,32 @@ export default function Runs() {
     };
     void load();
     return () => { alive = false; clearTimeout(timer); };
-  }, [status, shown]);
+  }, [status]);
+
+  const loadMore = async () => {
+    if (!runs || loading) return;
+    const gen = genRef.current;
+    setLoading(true);
+    try {
+      const list = await api<RunSummary[]>(pageUrl(status, runs.length, PAGE_SIZE));
+      if (gen !== genRef.current) return;
+      const seen = new Set(runs.map((r) => r.id));
+      const next = [...runs, ...list.slice(0, PAGE_SIZE).filter((r) => !seen.has(r.id))];
+      countRef.current = next.length;
+      setRuns(next);
+      setMore(list.length > PAGE_SIZE);
+      setError(null);
+    } catch (e) {
+      if (gen !== genRef.current) return;
+      setError(e instanceof ApiError ? e.message : "The list of trainings could not be loaded.");
+    } finally {
+      if (gen === genRef.current) setLoading(false);
+    }
+  };
 
   const choose = (s: StatusFilter) => {
     if (s === status) return;
     setStatus(s);
-    setShown(PAGE_SIZE);
   };
   const newProject = <LinkButton href="/projects/new"><IconPlus />{t("Start a new project")}</LinkButton>;
   const nothingAtAll = runs && runs.length === 0 && status === "all";
@@ -116,7 +161,7 @@ export default function Runs() {
             ))}
           </div>
           {more && (
-            <Button variant="secondary" className="self-center" loading={loading} onClick={() => setShown((n) => n + PAGE_SIZE)}>
+            <Button variant="secondary" className="self-center" loading={loading} onClick={() => void loadMore()}>
               {t("Show more")}
             </Button>
           )}

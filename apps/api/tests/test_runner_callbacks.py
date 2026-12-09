@@ -208,3 +208,47 @@ def test_data_download_refused_once_the_run_ended(client, app, queued_run, final
     lifecycle.finalize(db, run, final)
     db.close()
     assert client.get(f"/api/runner/runs/{rid}/data", params={"token": data_token(app, rid)}).status_code == 404
+
+
+def test_post_completion_events_ignored_during_grace_and_refused_after(client, app, queued_run, enqueued):
+    from datetime import timedelta
+
+    from tuneflow_api.routers.runner import COMPARE_GRACE
+
+    rid = queued_run
+    boot(app, rid)
+    tok = token(app, rid)
+
+    # Normal training + completion.
+    assert post(client, rid, [
+        ev(rid, 0, "status", status="load_and_train"),
+        ev(rid, 1, "metric", step=10, values={"loss": 1.5, "progress": 0.5}),
+        ev(rid, 2, "status", status="succeeded"),
+    ], tok).status_code == 200
+    assert run_row(app, rid).status == "ready"
+    before_events = client.get(f"/api/runs/{rid}/events").json()
+    before_detail = client.get(f"/api/runs/{rid}").json()
+    assert before_detail["metrics"] == [{"step": 10, "loss": 1.5, "eval_loss": None}]
+    assert before_detail["skipped"] == []
+
+    # During grace: fake metric + fake skipped status must not be stored or corrupt metrics/skipped.
+    r_grace = post(client, rid, [
+        ev(rid, 3, "metric", step=99, values={"loss": 99.0, "progress": 0.1}),
+        ev(rid, 4, "status", status="succeeded", message="skipped: merge, export_gguf"),
+    ], tok)
+    assert r_grace.status_code == 200
+    assert client.get(f"/api/runs/{rid}/events").json() == before_events
+    after_detail = client.get(f"/api/runs/{rid}").json()
+    assert after_detail["metrics"] == before_detail["metrics"]
+    assert after_detail["skipped"] == []
+
+    # Past grace: refused with 409 and plain message.
+    db = app.state.session_factory()
+    run = db.get(Run, rid)
+    run.finished_at = datetime.now(UTC) - COMPARE_GRACE - timedelta(seconds=10)
+    db.commit()
+    db.close()
+
+    r_late = post(client, rid, [ev(rid, 5, "log", line="late spam")], tok)
+    assert r_late.status_code == 409
+    assert "ended" in r_late.json()["detail"].lower()

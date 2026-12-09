@@ -45,6 +45,7 @@ describe("server sentences in Khmer", () => {
     expect(translate("km", "The price went up to $0.92. Check it and press Start again.")).toContain("$០.៩២");
     expect(translate("km", "1,200 examples")).toContain("១,២០០");
     expect(translate("km", "RTX 4090, up to $0.80")).toContain("RTX 4090");
+    expect(translate("km", "Using a cheaper interruptible computer saves about $0.40 compared to a regular one.")).toContain("$០.៤០");
   });
 
   it("translates a filled-in AI helper sentence by its template", () => {

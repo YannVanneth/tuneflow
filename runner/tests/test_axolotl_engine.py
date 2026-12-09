@@ -171,7 +171,7 @@ def test_golden_yaml_qlora_chat(tmp_path: Path):
         "optimizer": "paged_adamw_8bit",
         "seed": 7,
         "logging_steps": 1,
-        "val_set_size": 0.1,
+        "val_set_size": 0.0,
         "output_dir": "/work/adapter",
         "save_total_limit": 2,
         "save_steps": 50,
@@ -206,7 +206,7 @@ def test_golden_yaml_lora_instruction_explicit_modules():
     assert parsed["lora_target_modules"] == ["q_proj", "v_proj"]
     assert "lora_target_linear" not in parsed
     assert "chat_template" not in parsed
-    assert parsed["val_set_size"] == 0.05
+    assert parsed["val_set_size"] == 0.0
     assert parsed["save_total_limit"] == 2
     assert parsed["datasets"] == [
         {
@@ -233,7 +233,7 @@ def test_golden_yaml_preference_dpo():
     assert parsed["adapter"] == "qlora"
     assert parsed["load_in_4bit"] is True
     assert parsed["sample_packing"] is False
-    assert parsed["val_set_size"] == 0.15
+    assert parsed["val_set_size"] == 0.0
     assert parsed["datasets"] == [
         {
             "path": "/work/data/train.jsonl",
@@ -619,3 +619,108 @@ time.sleep(60)
     assert len(spawned) == 1
     assert killed["called"] is True
     assert spawned[0].poll() is not None
+
+
+def test_kto_dataset_entry_uses_kto_fields():
+    spec = make_spec(
+        data__format="preference",
+        method__type="qlora",
+        method__objective="kto",
+    )
+    cfg = build_config(spec, Path("/work/data/train.jsonl"), Path("/work/adapter"))
+    assert cfg["rl"] == "kto"
+    ds = cfg["datasets"][0]
+    assert ds["type"] != "dpo"
+    assert ds["field_prompt"] == "prompt"
+    assert ds["field_completion"] == "completion"
+    assert ds["field_label"] == "label"
+    assert "field_chosen" not in ds
+    assert "field_rejected" not in ds
+
+
+def test_no_double_eval_split_and_uses_test_datasets():
+    spec = make_spec(data__format="chat", data__eval_split=0.1)
+    cfg = build_config(
+        spec,
+        Path("/work/data/train.jsonl"),
+        Path("/work/adapter"),
+        eval_path=Path("/work/data/eval.jsonl"),
+    )
+    assert cfg["val_set_size"] == 0.0
+    assert cfg["test_datasets"] == [
+        {
+            "path": "/work/data/eval.jsonl",
+            "ds_type": "json",
+            "type": "chat_template",
+            "field_messages": "messages",
+        }
+    ]
+
+
+def test_train_restores_and_syncs_checkpoints(tmp_path: Path, monkeypatch):
+    ckpt_store = tmp_path / "remote_ckpts"
+    (ckpt_store / "checkpoint-10").mkdir(parents=True)
+    (ckpt_store / "checkpoint-10" / "trainer_state.json").write_text('{"global_step": 10}', encoding="utf-8")
+
+    fake_script = tmp_path / "fake_ckpt_train.py"
+    fake_script.write_text(
+        """
+import json, pathlib, sys, yaml
+cfg = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+out = pathlib.Path(cfg["output_dir"])
+(out / "checkpoint-20").mkdir(parents=True, exist_ok=True)
+(out / "checkpoint-20" / "trainer_state.json").write_text(json.dumps({"global_step": 20}))
+print("{'loss': 0.5, 'epoch': 1.0}", flush=True)
+""",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(axolotl_engine, "gpu_count", lambda: 1)
+    monkeypatch.setattr(
+        axolotl_engine,
+        "build_command",
+        lambda config_path, num_gpus: [sys.executable, str(fake_script), str(config_path)],
+    )
+
+    spec = make_spec(checkpoint_target=f"file://{ckpt_store}")
+    ctx, _ = _ctx(tmp_path / "work", spec)
+    ctx.workdir.mkdir(parents=True)
+
+    AxolotlEngine().train(ctx)
+
+    written_cfg = yaml.safe_load((ctx.workdir / "axolotl.yaml").read_text())
+    assert written_cfg.get("resume_from_checkpoint") == str(ctx.workdir / "adapter" / "checkpoint-10")
+    assert (ckpt_store / "checkpoint-20" / "trainer_state.json").is_file()
+
+
+def test_ensure_loaded_full_finetune_uses_half_precision_dtype(tmp_path: Path, monkeypatch):
+    import torch
+    import transformers
+
+    spec = make_spec(method__type="full", method__lora=None, model__load_in_4bit=False)
+    ctx, _ = _ctx(tmp_path, spec)
+    adapter_dir = tmp_path / "adapter"
+    adapter_dir.mkdir()
+    ctx.adapter_dir = adapter_dir
+    ctx.model_handle = axolotl_engine.AxolotlModelHandle(adapter_dir=adapter_dir)
+
+    seen_kwargs: dict = {}
+    fake_model = MagicMock()
+    fake_model.to.return_value = fake_model
+    fake_tok = MagicMock()
+    fake_tok.pad_token = "<pad>"
+
+    def fake_from_pretrained(path, **kwargs):
+        seen_kwargs.update(kwargs)
+        return fake_model
+
+    from tuneflow_runner.engines import trl_engine
+
+    monkeypatch.setattr(axolotl_engine, "cuda_available", lambda: True)
+    monkeypatch.setattr(trl_engine, "cuda_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", fake_from_pretrained)
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda path: fake_tok)
+
+    AxolotlEngine()._ensure_loaded(ctx)
+    assert seen_kwargs.get("dtype") == torch.bfloat16

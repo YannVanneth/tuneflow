@@ -271,13 +271,20 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600, dataset
     return <div className="flex justify-center py-16 text-brand-600"><Spinner /></div>;
   }
 
+  const closeHelper = () => {
+    setPreview(null);
+    setChat((cur) => cur.map((x) => (x.role === "assistant" && x.state === "proposed" ? { ...x, state: "discarded" } : x)));
+    setHelperOpen(false);
+  };
+
   const ready = canStart({ check, checking, error: checkError });
   return (
     <div ref={frame} className="flex min-h-dvh flex-col md:min-h-0">
       <header className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/90 px-2 py-2 backdrop-blur sm:px-3">
         <ProjectHeader name={name} onName={onName} template={project.template_id} save={save} onRetrySave={() => void saveNow()} />
         <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
-          <Button variant={helperOpen ? "secondary" : "ghost"} aria-pressed={helperOpen} onClick={() => setHelperOpen((o) => !o)}
+          <Button variant={helperOpen ? "secondary" : "ghost"} aria-pressed={helperOpen}
+            onClick={() => (helperOpen ? closeHelper() : setHelperOpen(true))}
             className={cn(helperOpen && "border-brand-300 bg-brand-50 text-brand-700")}>
             <IconSparkles className="text-brand-600" />{t("Ask AI")}
           </Button>
@@ -293,7 +300,7 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600, dataset
         <AnimatePresence>
           {helperOpen && (
             <AssistantPanel projectId={id} graph={graph} nodeTypes={nodeTypes} items={chat} setItems={setChat}
-              onPreview={setPreview} onApply={applyProposal} onClose={() => setHelperOpen(false)} fullScreen={narrow} />
+              onPreview={setPreview} onApply={applyProposal} onClose={closeHelper} fullScreen={narrow} />
           )}
         </AnimatePresence>
       </div>

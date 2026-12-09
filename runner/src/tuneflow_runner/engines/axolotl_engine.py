@@ -27,6 +27,7 @@ import yaml
 from tuneflow_runner.engines import mapping
 from tuneflow_runner.engines.trl_engine import (
     ModelHandle,
+    _dtype,
     cuda_available,
     generate_answers,
     load_base,
@@ -111,6 +112,15 @@ def _dataset_entry(spec: JobSpec, train_path: Path) -> dict[str, Any]:
             "field_messages": "messages",
         }
     if fmt == "preference":
+        if spec.method.objective == "kto":
+            return {
+                "path": path,
+                "ds_type": "json",
+                "type": "user_defined.default",
+                "field_prompt": "prompt",
+                "field_completion": "completion",
+                "field_label": "label",
+            }
         return {
             "path": path,
             "ds_type": "json",
@@ -132,7 +142,9 @@ def build_config(
     train_path: Path,
     output_dir: Path,
     *,
+    eval_path: Path | None = None,
     deepspeed_config: Path | None = None,
+    resume_from_checkpoint: str | None = None,
 ) -> dict[str, Any]:
     """Build an Axolotl YAML config dict from a JobSpec."""
     use_4bit = mapping.load_in_4bit(spec)
@@ -181,7 +193,7 @@ def build_config(
             "optimizer": "paged_adamw_8bit" if use_4bit else "adamw_torch",
             "seed": spec.train.seed,
             "logging_steps": 1,
-            "val_set_size": spec.data.eval_split,
+            "val_set_size": 0.0,
             "output_dir": str(output_dir),
             "save_total_limit": 2,
         }
@@ -193,8 +205,12 @@ def build_config(
         cfg["max_steps"] = int(smoke_steps)
     if deepspeed_config is not None:
         cfg["deepspeed"] = str(deepspeed_config)
+    if resume_from_checkpoint is not None:
+        cfg["resume_from_checkpoint"] = resume_from_checkpoint
 
     cfg["datasets"] = [_dataset_entry(spec, train_path)]
+    if eval_path is not None:
+        cfg["test_datasets"] = [_dataset_entry(spec, eval_path)]
     return cfg
 
 
@@ -369,6 +385,30 @@ def _merge_adapter_weights(spec: JobSpec, adapter_dir: Path) -> tuple[Any, Any]:
     return merged, tokenizer
 
 
+def _sync_new_checkpoints(adapter_dir: Path, ctx: RunContext, synced: set[str]) -> None:
+    """Sync any newly completed `checkpoint-<N>` folders in `adapter_dir` to `checkpoint_target`."""
+    if not ctx.spec.checkpoint_target or not adapter_dir.is_dir():
+        return
+    from tuneflow_runner.checkpoints import _step_of, sync_checkpoint
+
+    candidates = sorted(
+        (
+            (step, child)
+            for child in adapter_dir.iterdir()
+            if child.is_dir() and child.name not in synced and (step := _step_of(child.name)) is not None
+        ),
+        key=lambda item: item[0],
+    )
+    for _, ckpt in candidates:
+        if not (ckpt / "trainer_state.json").is_file():
+            continue
+        try:
+            sync_checkpoint(ckpt, ctx)
+            synced.add(ckpt.name)
+        except Exception as exc:  # noqa: BLE001 - never crash training on a transient upload hiccup
+            ctx.reporter.log(f"Checkpoint sync failed for {ckpt.name}: {exc}", "warning")
+
+
 class AxolotlEngine:
     name = "axolotl"
 
@@ -395,11 +435,18 @@ class AxolotlEngine:
             ds_path = ctx.workdir / "deepspeed_zero2.json"
             ds_path.write_text(json.dumps(DEEPSPEED_ZERO2, indent=2), encoding="utf-8")
 
+        from tuneflow_runner.checkpoints import restore_latest_checkpoint
+
+        resume_from = restore_latest_checkpoint(ctx, adapter_dir)
+        synced: set[str] = {Path(resume_from).name} if resume_from is not None else set()
+
         cfg = build_config(
             ctx.spec,
             ctx.dataset.train_path,
             adapter_dir,
+            eval_path=ctx.dataset.eval_path,
             deepspeed_config=ds_path,
+            resume_from_checkpoint=resume_from,
         )
         config_path = ctx.workdir / "axolotl.yaml"
         config_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -420,6 +467,7 @@ class AxolotlEngine:
             for line in proc.stdout:
                 recent.append(line.rstrip("\n"))
                 parser.feed(line)
+                _sync_new_checkpoints(adapter_dir, ctx, synced)
             returncode = proc.wait()
         finally:
             if proc.poll() is None:
@@ -431,6 +479,7 @@ class AxolotlEngine:
                     proc.wait()
             if proc.stdout is not None:
                 proc.stdout.close()
+            _sync_new_checkpoints(adapter_dir, ctx, synced)
 
         if returncode != 0:
             raise classify_failure(returncode, "\n".join(recent))
@@ -447,12 +496,15 @@ class AxolotlEngine:
             raise RunnerError("unknown", "axolotl model is not available: training did not finish")
         if handle.model is None:
             if ctx.spec.method.type == "full":
+                import torch
                 from transformers import AutoModelForCausalLM, AutoTokenizer
 
                 handle.tokenizer = AutoTokenizer.from_pretrained(str(handle.adapter_dir))
                 if handle.tokenizer.pad_token is None:
                     handle.tokenizer.pad_token = handle.tokenizer.eos_token
-                handle.model = AutoModelForCausalLM.from_pretrained(str(handle.adapter_dir))
+                handle.model = AutoModelForCausalLM.from_pretrained(
+                    str(handle.adapter_dir), dtype=_dtype(torch)
+                )
                 if cuda_available():
                     handle.model = handle.model.to("cuda")
             else:

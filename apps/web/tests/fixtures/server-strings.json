@@ -121,6 +121,7 @@
     "One training may spend at most ${cap}. Lower it to ${cap} or less.",
     "The spending limit can be at most ${cap} for one training. Lower it and try again.",
     "This training could spend up to ${spend}, but only ${free} of your monthly budget is free. Lower the spending limit or ask your admin to raise your budget.",
+    "Using a cheaper interruptible computer saves about ${usd} compared to a regular one.",
     "{n} examples",
     "{gpu}, up to ${usd}",
     "This training could cost up to ${high}, but it may spend at most ${cap}. Pick a smaller brain to make it cheaper.",

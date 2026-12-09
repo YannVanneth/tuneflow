@@ -88,6 +88,22 @@ def test_worker_start_run_without_public_address_fails_plainly(ctx):
     assert ctx["vast"].created == []
 
 
+def test_worker_start_run_crash_fails_preempted_run(ctx, monkeypatch):
+    from tuneflow_api import worker
+
+    configure(ctx, vast={"api_key": "vk"}, public_url={"mode": "custom", "custom_url": "https://tf.example.com"})
+    seed_run(ctx, status="preempted")
+
+    def boom(_group):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(worker, "resolve_public_url", boom)
+    asyncio.run(worker.start_run(ctx, "run_test"))
+    run = run_status(ctx)
+    assert run.status == "failed"
+    assert run.failure_code == "unknown"
+
+
 def test_worker_crons_and_cancel(ctx):
     from tuneflow_api import worker
 

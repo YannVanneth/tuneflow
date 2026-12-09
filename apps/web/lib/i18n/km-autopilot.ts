@@ -84,6 +84,8 @@ export const KM_AUTOPILOT: Record<string, string> = {
   "It has the best mix of price and speed of the {n} suitable machines available right now.":
     "វាមានតម្លៃ និងល្បឿនសមល្មមបំផុត ក្នុងចំណោមម៉ាស៊ីនសមរម្យ {n} ដែលមាននៅពេលនេះ។",
   "It is the only suitable machine available right now.": "វាជាម៉ាស៊ីនសមរម្យតែមួយគត់ដែលមាននៅពេលនេះ។",
+  "Using a cheaper interruptible computer saves about ${usd} compared to a regular one.":
+    "ការប្រើកុំព្យូទ័រថោកដែលអាចត្រូវបានយកមកវិញជួយសន្សំប្រហែល ${usd} បើធៀបនឹងកុំព្យូទ័រធម្មតា។",
 
   // --- Projects: what a check or Start can report (workflows/check.py, compile.py, validate.py,
   // routers/workflows.py, and the run rules they pass on). Listed in tests/fixtures/server-strings.json.
