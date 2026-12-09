@@ -44,3 +44,11 @@ def test_google_client_id_validated(client):
     create_admin(client)
     r = client.post("/api/settings/google/test", json={"client_id": "abc", "client_secret": "s"}).json()
     assert r["ok"] is False
+
+
+@respx.mock
+def test_public_url_tunnel_not_ready(client):
+    create_admin(client)
+    respx.get("http://tunnel:2000/quicktunnel").mock(side_effect=httpx.ConnectError("down"))
+    r = client.post("/api/settings/public_url/test", json={"mode": "tunnel"}).json()
+    assert r == {"ok": False, "message": "The built-in tunnel is not running yet. Wait a few seconds and try again."}

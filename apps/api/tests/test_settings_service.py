@@ -41,3 +41,18 @@ def test_status_reports_missing_requirements(svc):
     assert s["vast"] is False and s["llm"] is False
     svc.set_group("vast", {"api_key": "k"})
     assert svc.status()["vast"] is True
+
+
+def test_undecryptable_secret_reads_as_unset(svc, db):
+    db.add(AppSetting(key="vast.api_key", is_secret=True, ciphertext="gAAAAAB-not-ours"))
+    db.commit()
+    assert svc.get("vast.api_key") is None
+    assert svc.get_group("vast") == {"api_key": {"is_set": False}}
+    assert svc.status()["vast"] is False
+
+
+def test_product_name_is_single_constant(app):
+    from tuneflow_api.core.brand import PRODUCT_NAME
+
+    assert PRODUCT_NAME == "TuneFlow"
+    assert app.title.startswith(PRODUCT_NAME)

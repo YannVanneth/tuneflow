@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, HTTPException, Request
@@ -5,6 +7,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 from tuneflow_api.models import User
+from tuneflow_api.settings_service import SettingsService
 
 COOKIE_NAME = "tf_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 30
@@ -39,7 +42,17 @@ def get_db(request: Request):
         db.close()
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def get_settings(request: Request, db: DbSession) -> SettingsService:
+    return SettingsService(db, request.app.state.keys)
+
+
+Settings = Annotated[SettingsService, Depends(get_settings)]
+
+
+def current_user(request: Request, db: DbSession) -> User:
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         raise HTTPException(401, "Please sign in")
@@ -53,7 +66,13 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
-def require_admin(user: User = Depends(current_user)) -> User:
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def require_admin(user: CurrentUser) -> User:
     if user.role != "admin":
         raise HTTPException(403, "Only an admin can do this")
     return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]

@@ -74,3 +74,18 @@ def test_backup_key_download(client, data_dir):
     r = client.get("/api/admin/backup-key")
     assert r.status_code == 200
     assert r.content == (data_dir / "instance.key").read_bytes()
+
+
+def test_member_forbidden_admin_endpoints(client):
+    create_admin(client)
+    client.post("/api/users", json={"email": "m@example.com", "name": "M", "password": "member pass 1"})
+    client.post("/api/auth/logout")
+    client.post("/api/auth/login", json={"email": "m@example.com", "password": "member pass 1"})
+    for method, path in [("get", "/api/users"), ("get", "/api/settings"),
+                         ("get", "/api/admin/backup-key"), ("post", "/api/settings/vast/test")]:
+        assert getattr(client, method)(path).status_code == 403, path
+
+
+def test_admin_cannot_delete_self(client):
+    me = create_admin(client).json()
+    assert client.delete(f"/api/users/{me['id']}").status_code == 400

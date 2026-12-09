@@ -4,8 +4,10 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from tuneflow_api.core import config
+from tuneflow_api.core.brand import PRODUCT_NAME
 from tuneflow_api.core.instance_key import load_or_create_instance_keys
 from tuneflow_api.db import Base, make_session_factory
+from tuneflow_api.routers import admin, auth, settings, setup, users
 
 
 def create_app(data_dir: Path | None = None, database_url: str | None = None) -> FastAPI:
@@ -22,7 +24,10 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
         Base.metadata.create_all(app.state.session_factory.kw["bind"])
         yield
 
-    app = FastAPI(title="TuneFlow API", lifespan=lifespan, root_path="")
+    app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan, root_path="")
+
+    for module in (setup, auth, settings, users, admin):
+        app.include_router(module.router)
 
     @app.get("/api/health")
     def health():

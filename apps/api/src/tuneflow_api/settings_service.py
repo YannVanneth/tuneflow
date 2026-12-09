@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from cryptography.fernet import InvalidToken
 from sqlalchemy.orm import Session
 
 from tuneflow_api.core.instance_key import InstanceKeys
@@ -84,6 +85,16 @@ class SettingsService:
             raise UnknownSettingError(f"Unknown settings group: {name}")
         return GROUPS[name]
 
+    def _decrypt(self, row: AppSetting | None) -> str | None:
+        """Plain value of a secret row, or None when unset or not decryptable with this
+        install's key (e.g. instance.key was regenerated but the database was kept)."""
+        if row is None or not row.ciphertext:
+            return None
+        try:
+            return self.keys.fernet.decrypt(row.ciphertext.encode()).decode()
+        except InvalidToken:
+            return None
+
     def get(self, key: str) -> Any:
         group_name, field_name = key.split(".", 1)
         fld = next((f for f in self._group(group_name).fields if f.name == field_name), None)
@@ -93,7 +104,7 @@ class SettingsService:
         if row is None:
             return fld.default
         if row.is_secret:
-            return self.keys.fernet.decrypt(row.ciphertext.encode()).decode() if row.ciphertext else None
+            return self._decrypt(row)
         return json.loads(row.value) if row.value is not None else fld.default
 
     def get_group(self, name: str) -> dict[str, Any]:
@@ -102,8 +113,7 @@ class SettingsService:
         for f in self._group(name).fields:
             key = f"{name}.{f.name}"
             if f.secret:
-                row = self.db.get(AppSetting, key)
-                out[f.name] = {"is_set": bool(row and row.ciphertext)}
+                out[f.name] = {"is_set": self._decrypt(self.db.get(AppSetting, key)) is not None}
             else:
                 out[f.name] = self.get(key)
         return out
