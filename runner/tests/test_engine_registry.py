@@ -48,13 +48,14 @@ def test_unknown_engine_is_unsupported_config():
     assert err.value.code == "unsupported_config"
 
 
-def test_axolotl_is_not_available_yet():
-    with pytest.raises(RunnerError) as err:
-        get_engine("axolotl")
-    assert err.value.code == "unsupported_config"
+def test_axolotl_without_gpu_is_unsupported(monkeypatch):
+    from tuneflow_runner.engines import axolotl_engine
+
+    monkeypatch.setattr(axolotl_engine, "cuda_available", lambda: False)
+    assert get_engine("axolotl").supports(make_spec(engine="axolotl")) == "Axolotl needs a GPU"
 
 
-@pytest.mark.parametrize("name", ["trl", "unsloth"])
+@pytest.mark.parametrize("name", ["trl", "unsloth", "axolotl"])
 def test_known_engines_satisfy_the_protocol(name):
     engine = get_engine(name)
     assert isinstance(engine, Engine)

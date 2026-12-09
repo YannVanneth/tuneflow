@@ -26,6 +26,10 @@ upload = [
     "huggingface_hub>=0.26",
     "boto3>=1.35",
 ]
+axolotl = [
+    "axolotl>=0.5",
+    "deepspeed>=0.15",
+]
 
 [project.scripts]
 tuneflow-runner = "tuneflow_runner.cli:app"
