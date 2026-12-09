@@ -276,8 +276,9 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
         await fail(db, vast, run, "no_gpu_available", f"{len(offers)} offers found, none fits ${budget:.2f}")
         return
 
-    token = run_token(hmac_key, run.id)
-    spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url, token=token,
+    token = run_token(hmac_key, run.id, "events")
+    spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url,
+                           token=run_token(hmac_key, run.id, "data"),
                            hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=gguf_quant)
     spec_json = spec.model_dump_json()
     env = {JOBSPEC_ENV: base64.b64encode(spec_json.encode()).decode(), CALLBACK_TOKEN_ENV: token}

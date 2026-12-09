@@ -49,12 +49,14 @@ def instances(db, run_id="run_test"):
 # --- tokens and JobSpec ----------------------------------------------------------------------------
 
 
-def test_run_token_is_hmac_of_run_id():
-    t = run_token(HMAC, "run_a")
-    assert len(t) == 64 and t != run_token(HMAC, "run_b") and t != run_token("other", "run_a")
-    assert check_run_token(HMAC, "run_a", t)
-    assert not check_run_token(HMAC, "run_a", t[:-1] + "0" if t[-1] != "0" else t[:-1] + "1")
-    assert not check_run_token(HMAC, "run_a", "")
+def test_run_token_is_hmac_of_purpose_and_run_id():
+    t = run_token(HMAC, "run_a", "events")
+    assert len(t) == 64 and t != run_token(HMAC, "run_b", "events") and t != run_token("other", "run_a", "events")
+    assert t != run_token(HMAC, "run_a", "data")
+    assert check_run_token(HMAC, "run_a", t, "events")
+    assert not check_run_token(HMAC, "run_a", t, "data")
+    assert not check_run_token(HMAC, "run_a", t[:-1] + "0" if t[-1] != "0" else t[:-1] + "1", "events")
+    assert not check_run_token(HMAC, "run_a", "", "events")
 
 
 def test_jobspec_compiles_and_validates(env):
@@ -65,7 +67,7 @@ def test_jobspec_compiles_and_validates(env):
 
     plan = training_plan(model, ds.n_examples, ds.n_tokens, "standard")
     spec = compile_jobspec(run=run, dataset=ds, model=model, plan=plan, public_url="https://tf.example.com/",
-                           token=run_token(HMAC, run.id), hf_token_env="TF_HF_TOKEN")
+                           token=run_token(HMAC, run.id, "data"), hf_token_env="TF_HF_TOKEN")
     assert isinstance(spec, JobSpec)
     again = JobSpec.model_validate_json(spec.model_dump_json())
     assert again.run_id == run.id
@@ -94,7 +96,7 @@ def test_start_run_rents_cheapest_fit_and_boots(env):
     [created] = vast.created
     assert created["label"] == "tuneflow-run_test"
     env_vars = created["env"]
-    assert env_vars["TF_CALLBACK_TOKEN"] == run_token(HMAC, "run_test")
+    assert env_vars["TF_CALLBACK_TOKEN"] == run_token(HMAC, "run_test", "events")
     assert env_vars["TF_HF_TOKEN"] == "hf_secret"
     spec = JobSpec.model_validate_json(base64.b64decode(env_vars["TF_JOBSPEC_B64"]))
     assert spec.run_id == "run_test"

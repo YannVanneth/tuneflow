@@ -37,7 +37,13 @@ def queued_run(client, enqueued):
 
 
 def token(app, run_id):
-    return run_token(app.state.keys.hmac_key, run_id)
+    """The Bearer token for the events route."""
+    return run_token(app.state.keys.hmac_key, run_id, "events")
+
+
+def data_token(app, run_id):
+    """The token in the training file URL."""
+    return run_token(app.state.keys.hmac_key, run_id, "data")
 
 
 def ev(run_id, seq, kind, **fields):
@@ -149,7 +155,7 @@ def test_happy_path_events_reach_ready_and_destroy(client, app, queued_run, enqu
 
 def test_runner_can_download_its_data_with_token(client, app, queued_run):
     rid = queued_run
-    r = client.get(f"/api/runner/runs/{rid}/data", params={"token": token(app, rid)})
+    r = client.get(f"/api/runner/runs/{rid}/data", params={"token": data_token(app, rid)})
     assert r.status_code == 200 and r.text == chat_line() + "\n"
     assert client.get(f"/api/runner/runs/{rid}/data", params={"token": "bad"}).status_code == 401
     assert client.get(f"/api/runner/runs/{rid}/data").status_code == 401
@@ -157,7 +163,42 @@ def test_runner_can_download_its_data_with_token(client, app, queued_run):
 
 def test_runner_routes_work_through_the_tunnel(client, app, queued_run):
     rid = queued_run
-    r = client.get(f"/api/runner/runs/{rid}/data", params={"token": token(app, rid)},
+    r = client.get(f"/api/runner/runs/{rid}/data", params={"token": data_token(app, rid)},
                    headers={"cf-connecting-ip": "1.2.3.4"})
     assert r.status_code == 200
     assert client.get(f"/api/runs/{rid}", headers={"cf-connecting-ip": "1.2.3.4"}).status_code == 404
+
+
+def test_data_token_and_events_token_only_work_on_their_own_route(client, app, queued_run):
+    """A data URL that leaks into proxy or tunnel logs must not let anyone post events, and vice versa."""
+    rid = queued_run
+    boot(app, rid)
+    assert data_token(app, rid) != token(app, rid)
+    r = post(client, rid, [ev(rid, 0, "status", status="starting")], data_token(app, rid))
+    assert r.status_code == 401
+    assert client.get(f"/api/runner/runs/{rid}/data", params={"token": token(app, rid)}).status_code == 401
+    assert post(client, rid, [ev(rid, 0, "status", status="starting")], token(app, rid)).status_code == 200
+    assert client.get(f"/api/runner/runs/{rid}/data", params={"token": data_token(app, rid)}).status_code == 200
+
+
+def test_data_url_in_jobspec_carries_the_data_token_only(client, app, queued_run):
+    rid = queued_run
+    vast = boot(app, rid)
+    [created] = vast.created
+    import base64
+    import json
+
+    spec = json.loads(base64.b64decode(created["env"]["TF_JOBSPEC_B64"]))
+    assert spec["data"]["url"].endswith(f"?token={data_token(app, rid)}")
+    assert created["env"]["TF_CALLBACK_TOKEN"] == token(app, rid)
+    assert token(app, rid) not in created["env"]["TF_JOBSPEC_B64"]
+
+
+@pytest.mark.parametrize("final", ["ready", "failed", "cancelled"])
+def test_data_download_refused_once_the_run_ended(client, app, queued_run, final):
+    rid = queued_run
+    db = app.state.session_factory()
+    run = db.get(Run, rid)
+    lifecycle.finalize(db, run, final)
+    db.close()
+    assert client.get(f"/api/runner/runs/{rid}/data", params={"token": data_token(app, rid)}).status_code == 404

@@ -1,5 +1,6 @@
-"""Routes the rented GPU calls (reachable through the tunnel, see tunnel_gate.py). Both are guarded by
-the run token: hex(hmac_sha256(instance hmac key, run id)), compared in constant time."""
+"""Routes the rented GPU calls (reachable through the tunnel, see tunnel_gate.py). Each is guarded by its own
+purpose-bound run token (runs/tokens.py), compared in constant time: the events token only works for events,
+the data token only for the training file, and the file is refused once the run has ended."""
 
 import logging
 from json import JSONDecodeError
@@ -14,7 +15,7 @@ from tuneflow_api.models import Dataset, Run
 from tuneflow_api.routers.runs import EnqueueDep
 from tuneflow_api.runs.lifecycle import record_events
 from tuneflow_api.runs.schemas import ACTIVE_PHASES
-from tuneflow_api.runs.tokens import check_run_token
+from tuneflow_api.runs.tokens import Purpose, check_run_token
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/runner/runs", tags=["runner"])
@@ -23,8 +24,8 @@ MAX_BATCH = 1000
 UNAUTHORIZED = "This run token is not valid."
 
 
-def _authorized_run(request: Request, db, run_id: str, token: str | None) -> Run:
-    if not check_run_token(request.app.state.keys.hmac_key, run_id, token):
+def _authorized_run(request: Request, db, run_id: str, token: str | None, purpose: Purpose) -> Run:
+    if not check_run_token(request.app.state.keys.hmac_key, run_id, token, purpose):
         raise HTTPException(401, UNAUTHORIZED)
     run = db.get(Run, run_id)
     if run is None:
@@ -39,7 +40,7 @@ def _bearer(request: Request) -> str | None:
 
 @router.post("/{run_id}/events")
 async def receive_events(run_id: str, request: Request, db: DbSession, enqueue: EnqueueDep):
-    run = _authorized_run(request, db, run_id, _bearer(request))
+    run = _authorized_run(request, db, run_id, _bearer(request), "events")
     try:
         body = await request.json()
         raw = body["events"]
@@ -61,7 +62,7 @@ async def receive_events(run_id: str, request: Request, db: DbSession, enqueue: 
 
 @router.get("/{run_id}/data")
 def download_data(run_id: str, request: Request, db: DbSession, token: str | None = None):
-    run = _authorized_run(request, db, run_id, token)
+    run = _authorized_run(request, db, run_id, token, "data")
     dataset = db.get(Dataset, run.dataset_id) if run.dataset_id else None
     if run.status not in ACTIVE_PHASES or dataset is None:
         raise HTTPException(404, "Not found.")
