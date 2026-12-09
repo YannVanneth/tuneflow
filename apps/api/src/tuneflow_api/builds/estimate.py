@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tuneflow_api.builds.export import MIN_EXAMPLES
 from tuneflow_api.builds.prompts import MAX_PER_CHUNK, examples_per_chunk, system_prompt
 from tuneflow_api.builds.schemas import GenEstimate
 from tuneflow_api.estimator import count_tokens
@@ -46,6 +47,8 @@ EXPLAIN: dict[str, str] = {
     "parts": "About {per_chunk} examples from each of {parts} parts of your files ({pages} pages in all).",
     "some_parts": "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
     "need_more_files": "Your files have enough text for about {n} examples. Add more files for more.",
+    "small_files": ("Your files are short, so they give only about {n} examples, just enough to train. "
+                    "Add more files for a better result."),
     "demo": "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
     "no_price": ("The price of the AI model {model} isn't known, so examples can't be made with it yet. "
                  "Your admin can enter its price in Settings."),
@@ -107,6 +110,11 @@ def make_estimate(db: Session, build: DatasetBuild, user: User, settings: Settin
     target = target or default_target(n_chunks)
     per_chunk = examples_per_chunk(target, n_chunks)
     used = pick_chunks([cid for cid, _ in chunks], max(1, math.ceil(target / per_chunk)))
+    # Training needs at least MIN_EXAMPLES: never suggest fewer, even when the files are very short.
+    small = 0 < n_chunks * MAX_PER_CHUNK < MIN_EXAMPLES
+    if small:
+        per_chunk = math.ceil(MIN_EXAMPLES / n_chunks)
+        used = [cid for cid, _ in chunks]
 
     model = llm_model(settings)
     price = llm_price(settings)
@@ -130,7 +138,9 @@ def make_estimate(db: Session, build: DatasetBuild, user: User, settings: Settin
     n_examples = per_chunk * len(used)
 
     explanations = [EXPLAIN["parts"].format(per_chunk=per_chunk, parts=len(used), pages=n_pages)]
-    if len(used) < n_chunks:
+    if small:
+        explanations.append(EXPLAIN["small_files"].format(n=n_examples))
+    elif len(used) < n_chunks:
         explanations.append(EXPLAIN["some_parts"].format(used=len(used), total=n_chunks))
     elif target > MAX_PER_CHUNK * n_chunks:
         explanations.append(EXPLAIN["need_more_files"].format(n=n_examples))
