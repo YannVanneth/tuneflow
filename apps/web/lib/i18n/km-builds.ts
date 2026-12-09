@@ -1,5 +1,40 @@
+// Sentences the API sends about making examples (list: tests/fixtures/server-strings.json). A sentence with
+// a {name} is a template: translate() in lib/i18n.tsx matches the filled-in sentence against these only.
+export const KM_BUILD_SERVER: Record<string, string> = {
+  "About {per_chunk} examples from each of {parts} parts of your files ({pages} pages in all).":
+    "ឧទាហរណ៍ប្រហែល {per_chunk} ពីផ្នែកនីមួយៗក្នុងចំណោម {parts} ផ្នែកនៃឯកសាររបស់អ្នក (សរុប {pages} ទំព័រ)។",
+  "Only {used} of the {total} parts are used, to make about the number of examples you asked for.":
+    "ប្រើតែ {used} ក្នុងចំណោម {total} ផ្នែកប៉ុណ្ណោះ ដើម្បីបង្កើតឧទាហរណ៍ប្រហែលចំនួនដែលអ្នកបានស្នើ។",
+  "Your files have enough text for about {n} examples. Add more files for more.":
+    "ឯកសាររបស់អ្នកមានអត្ថបទគ្រប់គ្រាន់សម្រាប់ឧទាហរណ៍ប្រហែល {n}។ សូមបន្ថែមឯកសារ ដើម្បីបានច្រើនជាងនេះ។",
+  "Demo mode: a built-in demo AI writes the examples, so nothing is charged.":
+    "របៀបសាកល្បង៖ AI សាកល្បងដែលមានស្រាប់សរសេរឧទាហរណ៍ ដូច្នេះមិនគិតថ្លៃអ្វីទេ។",
+  "The price of the AI model {model} isn't known, so the cost shows as $0. Your admin can enter its price in Settings.":
+    "មិនដឹងតម្លៃរបស់ម៉ូដែល AI {model} ទេ ដូច្នេះតម្លៃបង្ហាញជា $០។ អ្នកគ្រប់គ្រងអាចបញ្ចូលតម្លៃរបស់វានៅក្នុងការកំណត់។",
+  "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.":
+    "ម៉ូដែល AI {model} សរសេរឧទាហរណ៍។ វាឈប់មុនពេលតម្លៃលើស ${usd}។",
+  "This is more than the ${left} left in your monthly budget.": "នេះច្រើនជាង ${left} ដែលនៅសល់ក្នុងថវិកាប្រចាំខែរបស់អ្នក។",
+  "Add some files with text first. Their text is still being read, or none could be found.":
+    "សូមបន្ថែមឯកសារដែលមានអត្ថបទជាមុនសិន។ អត្ថបទរបស់វាកំពុងត្រូវបានអាន ឬរកមិនឃើញអត្ថបទទេ។",
+  "Each example needs a question from the person followed by an answer, taking turns, and no message may be empty.":
+    "ឧទាហរណ៍នីមួយៗត្រូវការសំណួរពីមនុស្ស បន្ទាប់មកចម្លើយ ឆ្លាស់គ្នា ហើយគ្មានសារណាមួយអាចទទេបានទេ។",
+  "Examples are already being made, or were made, for this set. Start a new one to make more.":
+    "ឧទាហរណ៍កំពុងត្រូវបានបង្កើត ឬបានបង្កើតរួចហើយសម្រាប់សំណុំនេះ។ សូមចាប់ផ្តើមសំណុំថ្មី ដើម្បីបង្កើតបន្ថែម។",
+  "Files can't be added or removed while examples are being made or checked.":
+    "មិនអាចបន្ថែម ឬដកឯកសារចេញបានទេ ខណៈពេលឧទាហរណ៍កំពុងត្រូវបានបង្កើត ឬពិនិត្យ។",
+  "Only {n} examples are ready to use. Training needs at least {min}: keep more examples (thumbs-down examples and test questions are not used for training), or make more.":
+    "មានតែឧទាហរណ៍ {n} ប៉ុណ្ណោះដែលរួចរាល់សម្រាប់ប្រើ។ ការបង្វឹកត្រូវការយ៉ាងតិច {min}៖ សូមរក្សាឧទាហរណ៍ឱ្យបានច្រើនជាងនេះ (ឧទាហរណ៍ដែលមិនចូលចិត្ត និងសំណួរសាកល្បង មិនត្រូវបានប្រើសម្រាប់ការបង្វឹកទេ) ឬបង្កើតបន្ថែម។",
+  "That file could not be found. It may have been removed already.": "រកមិនឃើញឯកសារនោះទេ។ ប្រហែលជាវាត្រូវបានដកចេញរួចហើយ។",
+  "That set of examples could not be found.": "រកមិនឃើញសំណុំឧទាហរណ៍នោះទេ។",
+  "The app's background worker isn't reachable right now. Wait a minute and try again.":
+    "មិនអាចទាក់ទងកម្មវិធីធ្វើការនៅពីក្រោយបានទេពេលនេះ។ សូមរង់ចាំមួយនាទី ហើយព្យាយាមម្តងទៀត។",
+  "This works once the examples are made and ready to check.": "វាដំណើរការនៅពេលឧទាហរណ៍ត្រូវបានបង្កើត និងរួចរាល់សម្រាប់ពិនិត្យ។",
+  "We couldn't find that example. It may have been deleted.": "យើងរកមិនឃើញឧទាហរណ៍នោះទេ។ ប្រហែលជាវាត្រូវបានលុប។",
+};
+
 // Khmer for making training examples (M4 builds page). Merged into KM in ./km.ts; keyed by the English text.
 export const KM_BUILDS: Record<string, string> = {
+  ...KM_BUILD_SERVER,
   // Sidebar, list and the link from the new-training page
   "Your data": "ទិន្នន័យរបស់អ្នក",
   "All your data": "ទិន្នន័យទាំងអស់របស់អ្នក",
