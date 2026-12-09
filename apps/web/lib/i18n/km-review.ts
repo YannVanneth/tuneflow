@@ -90,4 +90,6 @@ export const KM_REVIEW: Record<string, string> = {
   "That example could not be deleted. Please try again.": "មិនអាចលុបឧទាហរណ៍នោះបានទេ។ សូមព្យាយាមម្តងទៀត។",
   "New examples could not be made. Please try again.": "មិនអាចបង្កើតឧទាហរណ៍ថ្មីបានទេ។ សូមព្យាយាមម្តងទៀត។",
   "The training file could not be made. Please try again.": "មិនអាចបង្កើតឯកសារបង្វឹកបានទេ។ សូមព្យាយាមម្តងទៀត។",
+
+  "Use in a new project": "ប្រើក្នុងគម្រោងថ្មី",
 };

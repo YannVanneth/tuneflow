@@ -108,4 +108,72 @@ export const KM_RUNS: Record<string, string> = {
   Rank: "Rank",
   "Sequence length": "ប្រវែងលំដាប់",
   "Changed to fit your budget:": "បានប្ដូរដើម្បីឱ្យសមនឹងថវិការបស់អ្នក៖",
+
+  // Why a training failed (runs/errors.py; the list is in tests/fixtures/server-strings.json → run_failures)
+  "The GPU ran out of memory": "GPU អស់អង្គចងចាំ",
+  "This model and data needed more GPU memory than the rented machine had. Try again with a smaller model or the Quick effort, or raise the spending limit so a bigger GPU can be chosen.":
+    "ម៉ូដែល និងទិន្នន័យនេះត្រូវការអង្គចងចាំ GPU ច្រើនជាងម៉ាស៊ីនដែលបានជួល។ សូមសាកម្តងទៀតជាមួយម៉ូដែលតូចជាង ឬកម្រិត “រហ័ស” ឬបង្កើនដែនកំណត់ចំណាយ ដើម្បីអាចជ្រើស GPU ធំជាង។",
+  "The model needs access approval": "ម៉ូដែលនេះត្រូវការការអនុញ្ញាតឱ្យប្រើ",
+  "This model's owner must approve access on Hugging Face first. Ask your admin to request access, or pick another model.":
+    "ម្ចាស់ម៉ូដែលនេះត្រូវអនុញ្ញាតការប្រើនៅលើ Hugging Face ជាមុនសិន។ សូមស្នើអ្នកគ្រប់គ្រងឱ្យស្នើសុំការអនុញ្ញាត ឬជ្រើសម៉ូដែលផ្សេង។",
+  "The model could not be found": "រកមិនឃើញម៉ូដែល",
+  "The chosen model no longer exists on Hugging Face. Pick another model and try again.":
+    "ម៉ូដែលដែលបានជ្រើសលែងមាននៅលើ Hugging Face ទៀតហើយ។ សូមជ្រើសម៉ូដែលផ្សេង ហើយសាកម្តងទៀត។",
+  "Your data could not be downloaded": "មិនអាចទាញយកទិន្នន័យរបស់អ្នកបានទេ",
+  "The rented GPU could not fetch your training file from this app. Check that the public address in Settings works (press Test), then try again.":
+    "GPU ដែលបានជួលមិនអាចយកឯកសារបង្វឹករបស់អ្នកពីកម្មវិធីនេះបានទេ។ សូមពិនិត្យថាអាសយដ្ឋានសាធារណៈក្នុងការកំណត់ដំណើរការ (ចុច សាកល្បង) រួចសាកម្តងទៀត។",
+  "There is a problem in your training file": "មានបញ្ហានៅក្នុងឯកសារបង្វឹករបស់អ្នក",
+  "Some lines in the file are not in the expected format. Fix the file and upload it again.":
+    "បន្ទាត់ខ្លះក្នុងឯកសារមិនមែនជាទម្រង់ដែលរំពឹងទុក។ សូមកែឯកសារ ហើយផ្ទុកវាឡើងម្តងទៀត។",
+  "These settings can't be used together": "ការកំណត់ទាំងនេះមិនអាចប្រើជាមួយគ្នាបានទេ",
+  "The chosen model and options don't work together. Try the default settings.":
+    "ម៉ូដែល និងជម្រើសដែលបានជ្រើសមិនដំណើរការជាមួយគ្នាទេ។ សូមសាកការកំណត់លំនាំដើម។",
+  "The model was trained but could not be saved": "ម៉ូដែលត្រូវបានបង្វឹកហើយ ប៉ុន្តែមិនអាចរក្សាទុកបានទេ",
+  "Saving to one of your destinations failed. Check the connection in Settings, then try again.":
+    "ការរក្សាទុកទៅកន្លែងមួយរបស់អ្នកមិនបានសម្រេច។ សូមពិនិត្យការតភ្ជាប់ក្នុងការកំណត់ រួចសាកម្តងទៀត។",
+  "This training was stopped. Nothing more will be charged.": "ការបង្វឹកនេះត្រូវបានបញ្ឈប់។ នឹងមិនគិតប្រាក់បន្ថែមទៀតទេ។",
+  "Something went wrong": "មានបញ្ហាអ្វីមួយកើតឡើង",
+  "The training stopped unexpectedly. The GPU was shut down, so nothing more will be charged. Try again; if it keeps happening, ask your admin to look at the technical details.":
+    "ការបង្វឹកបានឈប់ដោយមិនបានរំពឹងទុក។ GPU ត្រូវបានបិទ ដូច្នេះនឹងមិនគិតប្រាក់បន្ថែមទៀតទេ។ សូមសាកម្តងទៀត ប្រសិនបើនៅតែកើតឡើង សូមស្នើអ្នកគ្រប់គ្រងឱ្យមើលព័ត៌មានលម្អិតបច្ចេកទេស។",
+  "Vast.ai is not connected": "Vast.ai មិនទាន់បានភ្ជាប់ទេ",
+  "The Vast.ai key was not accepted": "សោ Vast.ai មិនត្រូវបានទទួលយកទេ",
+  "Not enough Vast.ai credit": "ឥណទាន Vast.ai មិនគ្រប់គ្រាន់",
+  "No suitable GPU is free right now": "ឥឡូវនេះគ្មាន GPU សមរម្យទំនេរទេ",
+  "This training reached its spending limit": "ការបង្វឹកនេះបានដល់ដែនកំណត់ចំណាយរបស់វា",
+  "The training was stopped and the GPU shut down when it reached the limit you set.":
+    "ការបង្វឹកត្រូវបានបញ្ឈប់ ហើយ GPU ត្រូវបានបិទ នៅពេលវាដល់ដែនកំណត់ដែលអ្នកបានកំណត់។",
+  "Your monthly budget is used up": "ថវិកាប្រចាំខែរបស់អ្នកត្រូវបានប្រើអស់ហើយ",
+  "This training would go over your monthly budget. Ask your admin to raise it.":
+    "ការបង្វឹកនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមស្នើអ្នកគ្រប់គ្រងឱ្យបង្កើនវា។",
+  "The rented GPU stopped": "GPU ដែលបានជួលបានឈប់",
+  "The machine shut down while training. You were only charged for the time it ran. Try again.":
+    "ម៉ាស៊ីនបានបិទពេលកំពុងបង្វឹក។ អ្នកត្រូវបានគិតប្រាក់តែពេលវាដំណើរការប៉ុណ្ណោះ។ សូមសាកម្តងទៀត។",
+  "The GPU stopped responding": "GPU ឈប់ឆ្លើយតប",
+  "We lost contact with the rented machine, so we shut it down to stop charges. Try again.":
+    "យើងបាត់ទំនាក់ទំនងជាមួយម៉ាស៊ីនដែលបានជួល ដូច្នេះយើងបានបិទវា ដើម្បីបញ្ឈប់ការគិតប្រាក់។ សូមសាកម្តងទៀត។",
+  "The GPU took too long to start": "GPU ចំណាយពេលយូរពេកដើម្បីចាប់ផ្តើម",
+  "The rented machine did not start in time, so we shut it down. Try again; another machine will be chosen.":
+    "ម៉ាស៊ីនដែលបានជួលមិនបានចាប់ផ្តើមទាន់ពេល ដូច្នេះយើងបានបិទវា។ សូមសាកម្តងទៀត ម៉ាស៊ីនផ្សេងនឹងត្រូវបានជ្រើស។",
+
+  // Trainings list: status filter, paging, the budget explained once
+  "Show trainings": "បង្ហាញការបង្វឹក",
+  Failed: "បរាជ័យ",
+  "Show more": "បង្ហាញបន្ថែម",
+  "No trainings with this status.": "គ្មានការបង្វឹកដែលមានស្ថានភាពនេះទេ។",
+  "Trainings start from a project. When one starts, you can follow it here.":
+    "ការបង្វឹកចាប់ផ្តើមពីគម្រោងមួយ។ នៅពេលមួយចាប់ផ្តើម អ្នកអាចតាមដានវានៅទីនេះ។",
+  "Your monthly budget: {budget}, {left} left · One training can spend up to {cap} (set by your admin)":
+    "ថវិកាប្រចាំខែរបស់អ្នក៖ {budget} នៅសល់ {left} · ការបង្វឹកមួយអាចចំណាយរហូតដល់ {cap} (កំណត់ដោយអ្នកគ្រប់គ្រង)",
+
+  // Run page: what next, trying again from the project
+  "What next": "បន្ទាប់មកទៀត",
+  "Saved to Hugging Face:": "បានរក្សាទុកទៅ Hugging Face៖",
+  "Saved as a file for your own computer:": "បានរក្សាទុកជាឯកសារសម្រាប់កុំព្យូទ័ររបស់អ្នក៖",
+  "Download it": "ទាញយកវា",
+  "It was not saved anywhere outside this app. Add a saving step to the project to keep the next one.":
+    "វាមិនត្រូវបានរក្សាទុកនៅកន្លែងណាក្រៅកម្មវិធីនេះទេ។ សូមបន្ថែមជំហានរក្សាទុកទៅគម្រោង ដើម្បីរក្សាការបង្វឹកលើកក្រោយ។",
+  "Change the examples or the steps, then train again. You see the price first.":
+    "ប្ដូរឧទាហរណ៍ ឬជំហាន រួចបង្វឹកម្តងទៀត។ អ្នកឃើញតម្លៃជាមុនសិន។",
+  "Train again": "បង្វឹកម្តងទៀត",
+  "Open the project to try again": "បើកគម្រោង ដើម្បីសាកម្តងទៀត",
 };

@@ -200,4 +200,12 @@ export const KM_BUILDS: Record<string, string> = {
     "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
   "Something went wrong while making examples. Try again; nothing more will be charged.":
     "មានបញ្ហាពេលបង្កើតឧទាហរណ៍។ សូមព្យាយាមម្តងទៀត មិនគិតថ្លៃបន្ថែមទេ។",
+
+  // Making examples for a project, long lists of files, dates
+  "Examples for your project's goal:": "ឧទាហរណ៍សម្រាប់គោលដៅនៃគម្រោងរបស់អ្នក៖",
+  "Give it a name to continue.": "សូមដាក់ឈ្មោះ ដើម្បីបន្ត។",
+  "We'll create about {n} examples from 1 page": "យើងនឹងបង្កើតឧទាហរណ៍ប្រហែល {n} ពីទំព័រ ១",
+  "Show all {n}": "បង្ហាញទាំង {n}",
+  "Show fewer": "បង្ហាញតិចជាងនេះ",
+  "Made {date}": "បានបង្កើត {date}",
 };

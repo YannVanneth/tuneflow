@@ -15,7 +15,12 @@ import { useI18n } from "@/lib/i18n";
 import type { BuildOut } from "@/lib/builds-types";
 import { aimFor, count } from "./format";
 
-export function ProgressPanel({ build: b, onRetry }: { build: BuildOut; onRetry: () => void }) {
+/** `href` with ?project=<id> kept, so making examples for a project comes back to it. */
+export function withProject(href: string, project?: string | null): string {
+  return project ? `${href}?project=${encodeURIComponent(project)}` : href;
+}
+
+export function ProgressPanel({ build: b, onRetry, project }: { build: BuildOut; onRetry: () => void; project?: string | null }) {
   const { t, num } = useI18n();
   const still = useReducedMotion();
   const [details, setDetails] = useState(false);
@@ -36,7 +41,7 @@ export function ProgressPanel({ build: b, onRetry }: { build: BuildOut; onRetry:
             {t("Read them, fix anything that's off, then use them to train. They cost {usd} to make.", { usd: money(b.gen_cost_usd, num) })}
           </p>
         </div>
-        <LinkButton href={`/data/${b.id}/review`} className="h-11 px-5 text-[15px]">{t("Check your examples")}<IconArrowRight /></LinkButton>
+        <LinkButton href={withProject(`/data/${b.id}/review`, project)} className="h-11 px-5 text-[15px]">{t("Check your examples")}<IconArrowRight /></LinkButton>
       </motion.div>
     );
   }
