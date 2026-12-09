@@ -56,3 +56,17 @@ def test_product_name_is_single_constant(app):
 
     assert PRODUCT_NAME == "TuneFlow"
     assert app.title.startswith(PRODUCT_NAME)
+
+
+def test_mark_setup_completed_twice_at_once_does_not_fail(svc, db, monkeypatch):
+    # Two "finish setup" requests race: the other one inserts the row after this one looked and found nothing.
+    db.add(AppSetting(key="setup.completed", value="true"))
+    db.commit()
+    db.expunge_all()
+    real_get = db.get
+    monkeypatch.setattr(
+        db, "get", lambda model, key, *a, **k: None if key == "setup.completed" else real_get(model, key, *a, **k)
+    )
+    svc.mark_setup_completed()
+    monkeypatch.setattr(db, "get", real_get)
+    assert svc.setup_completed

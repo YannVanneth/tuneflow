@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from cryptography.fernet import InvalidToken
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tuneflow_api.core.instance_key import InstanceKeys
@@ -241,4 +242,8 @@ class SettingsService:
         row = self.db.get(AppSetting, SETUP_COMPLETED_KEY) or AppSetting(key=SETUP_COMPLETED_KEY)
         row.value = json.dumps(True)
         self.db.add(row)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            # Another "finish setup" request inserted the row first; it can only ever say true.
+            self.db.rollback()
