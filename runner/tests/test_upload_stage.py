@@ -173,3 +173,24 @@ def test_full_finetune_model_uploaded_once(tmp_path):
     ctx.adapter_dir = ctx.merged_dir
     upload_mod.upload(ctx)
     assert [a[1] for a in ctx.reporter.artifacts()] == ["merged", "gguf", "modelfile"]
+
+
+def test_upload_error_is_redacted_before_it_is_cut(tmp_path, monkeypatch, no_secret_part):
+    secret = "cb_" + "CALLBACKSECRET" * 4
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", secret)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_supersecret")
+    limit = upload_mod.MAX_ERROR_CHARS
+
+    class LeakyHfApi(FailingHfApi):
+        def create_repo(self, repo_id, **kwargs):
+            raise Unauthorized("z" * (limit - 30) + secret)
+
+    monkeypatch.setattr(hf_mod, "HfApi", LeakyHfApi)
+    ctx = make_ctx(
+        tmp_path, [{"type": "hf_hub", "repo_id": "a/b", "token_env": "TF_HF_TOKEN"}]
+    )
+    with pytest.raises(RunnerError) as exc:
+        upload_mod.upload(ctx)
+    no_secret_part(secret, exc.value.detail)
+    for event in ctx.reporter.events:
+        no_secret_part(secret, repr(event))

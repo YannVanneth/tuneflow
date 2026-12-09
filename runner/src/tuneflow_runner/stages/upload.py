@@ -6,12 +6,12 @@ artifacts; at the end the stage raises upload_failed naming each output that fai
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from tuneflow_runner.interfaces import ArtifactKind, RunContext, RunnerError
 from tuneflow_runner.jobspec import GdriveOutput, HfHubOutput, LocalOutput, Output, S3Output
+from tuneflow_runner.redact import Redactor
 from tuneflow_runner.uploaders import get_uploader, path_size
 
 MAX_ERROR_CHARS = 500
@@ -56,19 +56,10 @@ def output_label(output: Output) -> str:
     return out.type
 
 
-def _secret_values(output: Output) -> list[str]:
-    names = [
-        getattr(output.root, attr, None)
-        for attr in ("token_env", "access_key_env", "secret_key_env")
-    ]
-    return [v for n in names if n and (v := os.environ.get(n))]
-
-
-def _describe(exc: Exception, secrets: list[str]) -> str:
+def _describe(exc: Exception, redact: Redactor) -> str:
     text = exc.detail if isinstance(exc, RunnerError) else f"{type(exc).__name__}: {exc}"
-    for secret in secrets:
-        text = text.replace(secret, "***")
-    text = " ".join(text.split())
+    # Redact first: cutting first could split a secret so it no longer matches.
+    text = " ".join(redact(text).split())
     return text[:MAX_ERROR_CHARS]
 
 
@@ -80,6 +71,7 @@ def upload(ctx: RunContext) -> None:
     if not groups:
         raise RunnerError("unknown", "upload: the run produced nothing to upload")
 
+    redact = Redactor.from_spec(ctx.spec)
     failures: list[str] = []
     for output in outputs:
         label = output_label(output)
@@ -88,7 +80,7 @@ def upload(ctx: RunContext) -> None:
             uploader = get_uploader(output.root.type)
             uris = uploader.upload(ctx, output, [g.path for g in groups])
         except Exception as exc:  # noqa: BLE001 - every output is attempted, whatever failed
-            reason = _describe(exc, _secret_values(output))
+            reason = _describe(exc, redact)
             ctx.reporter.log(f"Upload to {label} failed: {reason}", "error")
             failures.append(f"{label}: {reason}")
             continue

@@ -104,3 +104,8 @@ def test_cli_run_resolves_a_relative_workdir(stages, spec_file, tmp_path, monkey
     assert result.exit_code == 0, result.output
     assert seen == [tmp_path / "w"]
     assert seen[0].is_absolute()
+
+
+def test_cli_never_prints_local_variables_on_a_crash():
+    # Rich tracebacks print every local, which can include tokens read from the environment.
+    assert app.pretty_exceptions_enable is False

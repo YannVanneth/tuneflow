@@ -7,12 +7,14 @@ env var the JobSpec names; it is only ever put in the Authorization header.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import GdriveOutput, Output
+from tuneflow_runner.redact import Redactor
 from tuneflow_runner.uploaders import require_env
 
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
@@ -30,17 +32,25 @@ def _md5(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _check(resp: httpx.Response, what: str) -> httpx.Response:
+ERROR_BODY_CHARS = 300
+
+
+def _check(resp: httpx.Response, what: str, redact: Callable[[str], str]) -> httpx.Response:
     if resp.status_code >= 400:
+        body = redact(resp.text)[:ERROR_BODY_CHARS]  # redact before cutting
         raise RunnerError(
-            "upload_failed", f"Google Drive {what} returned {resp.status_code}: {resp.text[:300]}"
+            "upload_failed", f"Google Drive {what} returned {resp.status_code}: {body}"
         )
     return resp
 
 
 class _Drive:
-    def __init__(self, client: httpx.Client):
+    def __init__(self, client: httpx.Client, redact: Callable[[str], str] = str):
         self.client = client
+        self.redact = redact
+
+    def _check(self, resp: httpx.Response, what: str) -> httpx.Response:
+        return _check(resp, what, self.redact)
 
     def create_folder(self, name: str, parent: str) -> str:
         resp = self.client.post(
@@ -48,7 +58,7 @@ class _Drive:
             params={"supportsAllDrives": "true", "fields": "id"},
             json={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
         )
-        return _check(resp, f"creating folder {name!r}").json()["id"]
+        return self._check(resp, f"creating folder {name!r}").json()["id"]
 
     def upload_file(self, path: Path, parent: str) -> str:
         total = path.stat().st_size
@@ -62,7 +72,7 @@ class _Drive:
             headers={"X-Upload-Content-Length": str(total)},
             json={"name": path.name, "parents": [parent]},
         )
-        session = _check(start, f"starting upload of {path.name}").headers.get("Location")
+        session = self._check(start, f"starting upload of {path.name}").headers.get("Location")
         if not session:
             raise RunnerError(
                 "upload_failed", f"Google Drive gave no upload session for {path.name}"
@@ -102,7 +112,7 @@ class _Drive:
                     offset, retries = _next_offset(resp), 0
                     continue
                 if resp is not None and resp.status_code < 500:
-                    _check(resp, f"uploading {path.name}")
+                    self._check(resp, f"uploading {path.name}")
                 retries += 1
                 if retries > MAX_CHUNK_RETRIES:
                     cause = error or f"status {resp.status_code}"
@@ -132,10 +142,13 @@ class GdriveUploader:
         out = output.root
         if not isinstance(out, GdriveOutput):
             raise RunnerError("unsupported_config", f"gdrive uploader got a {out.type} output")
-        headers = {"Authorization": f"Bearer {require_env(out.token_env)}"}
+        token = require_env(out.token_env)
+        headers = {"Authorization": f"Bearer {token}"}
+        redact = Redactor.from_spec(ctx.spec)
+        redact.add([token])
         timeout = httpx.Timeout(120.0, connect=15.0)
         with httpx.Client(headers=headers, timeout=timeout) as client:
-            drive = _Drive(client)
+            drive = _Drive(client, redact)
             run_folder = drive.create_folder(ctx.spec.run_id, out.folder_id)
             for path in files:
                 self._upload_tree(drive, path, run_folder)

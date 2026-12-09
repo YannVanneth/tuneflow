@@ -301,3 +301,18 @@ def test_convert_uses_merged_dir_directly_when_no_patch_is_needed(tmp_path, monk
     monkeypatch.setattr(export_mod.subprocess, "run", fake)
     export_mod.export_gguf(ctx)
     assert fake.calls[0][2] == str(ctx.merged_dir)
+
+
+def test_stderr_is_redacted_before_it_is_cut(tmp_path, monkeypatch, llama_dir, no_secret_part):
+    secret = "cb_" + "S3CRETVALUE" * 4
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", secret)
+    ctx = make_ctx(tmp_path, gguf=["q4_k_m"])
+    # The secret straddles the start of the kept stderr tail.
+    tail = export_mod.STDERR_TAIL_CHARS
+    noise = "x" * 3000 + secret + "y" * (tail - 20)
+    monkeypatch.setattr(
+        export_mod.subprocess, "run", FakeRun(fail_on="llama-quantize", stderr=noise)
+    )
+    with pytest.raises(RunnerError) as exc:
+        export_mod.export_gguf(ctx)
+    no_secret_part(secret, exc.value.detail)

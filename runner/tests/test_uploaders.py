@@ -291,3 +291,17 @@ def test_unknown_uploader_type():
     with pytest.raises(RunnerError) as exc:
         get_uploader("ftp")
     assert exc.value.code == "unsupported_config"
+
+
+def test_gdrive_error_body_is_redacted_before_it_is_cut(ctx, files, monkeypatch, no_secret_part):
+    token = "ya29." + "DRIVESECRET" * 4
+    monkeypatch.setenv("TF_GDRIVE_TOKEN", token)
+    body = "e" * 290 + token  # the 300-char cut falls inside the token
+    with respx.mock(assert_all_called=False) as router:
+        router.post(DRIVE).mock(return_value=httpx.Response(401, text=body))
+        with pytest.raises(RunnerError) as exc:
+            get_uploader("gdrive").upload(
+                ctx, out(type="gdrive", folder_id="PARENT", token_env="TF_GDRIVE_TOKEN"), files
+            )
+    assert "401" in exc.value.detail
+    no_secret_part(token, exc.value.detail)
