@@ -16,7 +16,7 @@ then compare/chat with the result and save weights to Google Drive / Hugging Fac
 ## Commands
 - API tests: `cd apps/api && uv run pytest -q` · lint: `uv run ruff check src tests`
 - API dev server: `cd apps/api && TUNEFLOW_DATA_DIR=./data TUNEFLOW_DATABASE_URL=sqlite:///./data/dev.db uv run uvicorn tuneflow_api.main:app --reload`
-- Web: `cd apps/web && npm run dev` · `npm test` · `npm run typecheck` · `npx playwright test`
+- Web (Bun is the package manager; never use npm/yarn/pnpm or commit their lockfiles): `cd apps/web && bun install` · `bun run dev` · `bun run test` (Vitest; NOT `bun test`, which is Bun's own runner) · `bun run typecheck` · `bun run build` · `bunx playwright test`
 - Full stack: `docker compose up --build` → http://localhost:3000 (first run opens `/setup`)
 
 ## Hard rules
@@ -39,7 +39,7 @@ then compare/chat with the result and save weights to Google Drive / Hugging Fac
 - TDD: write the failing test first, watch it fail, then implement (pytest + respx for the API; Vitest + Playwright for web).
 - Connection "Test" buttons return `{"ok": bool, "message": str}`; the message is shown to users verbatim — write it for a non-technical reader.
 - Roles: `admin` | `member`. Admin-only routes use `Depends(require_admin)`.
-- Work on feature branches (`feat/...`, `fix/...`), never directly on `master`/`main`.
+- Work on a branch named in plain, natural language that says what it does (kebab-case, e.g. `setup-wizard-and-admin-pages`, `fix-login-error-message`), never directly on `main`.
 
 ## Commit messages (open-source project — always follow)
 Use [Conventional Commits 1.0](https://www.conventionalcommits.org/):

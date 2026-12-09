@@ -13,7 +13,7 @@ Security issues must **not** be reported in public issues. See [SECURITY.md](SEC
 
 ## Development setup
 
-Requirements: Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Node.js 22+.
+Requirements: Python 3.12+ with [uv](https://docs.astral.sh/uv/), and [Bun](https://bun.sh/) 1.2+.
 
 ```bash
 git clone <your fork URL> tuneflow && cd tuneflow
@@ -24,7 +24,7 @@ TUNEFLOW_DATA_DIR=./data TUNEFLOW_DATABASE_URL=sqlite:///./data/dev.db \
   uv run uvicorn tuneflow_api.main:app --reload
 
 # Web (in another terminal)
-cd apps/web && npm install && npm run dev
+cd apps/web && bun install && bun run dev
 ```
 
 Open http://localhost:3000.
@@ -42,14 +42,14 @@ Every change is reviewed against these principles. Please keep them in mind.
 
 ## Making a change
 
-1. Fork the repository and create a branch from `main`: `feat/<short-name>` or `fix/<short-name>`.
+1. Fork the repository and create a branch from `main` with a plain, descriptive name, such as `add-dataset-review-screen` or `fix-login-error-message`.
 2. **Write a failing test first**, then make it pass:
    - API: `pytest` (+ `respx` for HTTP mocks) in `apps/api/tests/`
    - Web: Vitest (`apps/web/tests/unit/`) and Playwright (`apps/web/tests/e2e/`)
 3. Run the full checks locally:
    ```bash
    cd apps/api && uv run pytest -q && uv run ruff check src tests
-   cd apps/web && npm test && npm run typecheck && npm run build
+   cd apps/web && bun run test && bun run typecheck && bun run build
    bash scripts/gen-jobspec.sh --check
    ```
 4. Commit using Conventional Commits (below) and open a pull request.
