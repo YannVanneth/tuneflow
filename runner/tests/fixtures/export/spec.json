@@ -1,0 +1,58 @@
+{
+  "spec_version": 1,
+  "run_id": "run_export_test",
+  "engine": "trl",
+  "model": {
+    "base": "unsloth/Llama-3.2-3B-Instruct",
+    "chat_template": null,
+    "load_in_4bit": true,
+    "max_seq_len": 2048
+  },
+  "data": {
+    "url": "https://tf.example.com/api/runs/run_example_001/data.jsonl?sig=abc",
+    "format": "chat",
+    "eval_split": 0.05
+  },
+  "method": {
+    "type": "qlora",
+    "objective": "sft",
+    "lora": {
+      "r": 16,
+      "alpha": 16,
+      "dropout": 0,
+      "target_modules": [
+        "all-linear"
+      ]
+    }
+  },
+  "train": {
+    "epochs": 3,
+    "lr": 0.0002,
+    "batch_size": 2,
+    "grad_accum": 4,
+    "packing": true,
+    "scheduler": "linear",
+    "warmup_ratio": 0.03,
+    "seed": 42,
+    "save_every_steps": 200
+  },
+  "post": {
+    "eval": true,
+    "compare_questions_url": null,
+    "merge": true,
+    "gguf": [
+      "q4_k_m"
+    ]
+  },
+  "outputs": [
+    {
+      "type": "local",
+      "path": "/placeholder"
+    }
+  ],
+  "checkpoint_target": null,
+  "callback": {
+    "url": "https://tf.example.com/api/runner/callback",
+    "token_env": "TF_CALLBACK_TOKEN"
+  }
+}
