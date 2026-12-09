@@ -62,7 +62,7 @@ export function PhaseTimeline({ status, stage, className }: { status: RunPhase; 
           <li key={s.phase} data-state={s.state} aria-current={s.state === "current" ? "step" : undefined}
             className="relative flex gap-3 pb-1">
             {!last && (
-              <span aria-hidden className="absolute top-8 bottom-0 left-[13px] w-0.5 overflow-hidden rounded-full bg-neutral-200">
+              <span aria-hidden className="absolute top-[34px] -bottom-1.5 left-[13px] w-0.5 overflow-hidden rounded-full bg-neutral-200">
                 <motion.span className="block w-full bg-emerald-400" initial={false}
                   animate={{ height: s.state === "done" ? "100%" : "0%" }} transition={{ duration: still ? 0 : 0.6, ease: "easeOut" }} />
               </span>
