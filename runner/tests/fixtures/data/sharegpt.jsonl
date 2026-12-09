@@ -1,0 +1,2 @@
+{"conversations": [{"from": "system", "value": "Be brief."}, {"from": "human", "value": "Hello"}, {"from": "gpt", "value": "Hi there."}]}
+{"conversations": [{"from": "human", "value": "Thanks"}, {"from": "gpt", "value": "You're welcome."}]}
