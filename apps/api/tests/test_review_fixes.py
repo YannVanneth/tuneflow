@@ -174,7 +174,7 @@ SIGNED_IN = {("GET", "/api/auth/me"), ("GET", "/api/settings/status"),
              # M3 runs: members use these for their own runs (ownership is tested in test_runs_api.py).
              ("POST", "/api/datasets"), ("POST", "/api/runs"), ("GET", "/api/runs"),
              ("GET", "/api/runs/{run_id}"), ("POST", "/api/runs/{run_id}/cancel"),
-             ("GET", "/api/runs/{run_id}/events"),
+             ("GET", "/api/runs/{run_id}/events"), ("GET", "/api/runs/limits"),
              # Runner routes take a per-run token, not a session (tested in test_runner_callbacks.py).
              ("POST", "/api/runner/runs/{run_id}/events"), ("GET", "/api/runner/runs/{run_id}/data")}
 SIGNED_IN |= {("GET", "/api/models"), ("POST", "/api/runs/estimate")}  # members price their own runs

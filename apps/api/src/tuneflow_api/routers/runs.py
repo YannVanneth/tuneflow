@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import select, update
 
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
@@ -90,6 +91,18 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
         finalize(db, run, "failed", "unknown", f"could not queue the job: {type(exc).__name__}")
         raise HTTPException(503, WORKER_DOWN) from None
     return run_detail(db, run, is_admin=user.role == "admin")
+
+
+class RunLimits(BaseModel):
+    run_max_spend_usd: float  # the team's "most one training may spend"
+    remaining_budget_usd: float  # this person's monthly budget left, other active runs' caps held back
+
+
+@router.get("/limits", response_model=RunLimits)
+def run_limits(user: CurrentUser, db: DbSession, settings: Settings) -> RunLimits:
+    """The limits a new training must fit, for everyone signed in (GET /api/settings is admin-only)."""
+    return RunLimits(run_max_spend_usd=float(settings.get("defaults.run_max_spend_usd")),
+                     remaining_budget_usd=available_budget_usd(db, user))
 
 
 @router.get("", response_model=list[RunSummary])

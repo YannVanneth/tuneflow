@@ -218,3 +218,19 @@ def test_events_after_minus_one_returns_from_seq_zero(client, enqueued, app):
     r = client.get(f"/api/runs/{run_id}/events", params={"after": -1})
     assert r.status_code == 200 and [e["seq"] for e in r.json()] == [0]
     assert client.get(f"/api/runs/{run_id}/events", params={"after": 0}).json() == []
+
+
+def test_limits_tell_members_the_team_limit_and_their_free_budget(client, enqueued):
+    """Members can't read GET /api/settings, so the new-run page asks here for the default spending limit."""
+    assert client.get("/api/runs/limits").status_code == 401
+    setup_admin(client)
+    connect_vast(client)
+    assert client.put("/api/settings/defaults", json={"run_max_spend_usd": 3.5}).status_code == 200
+    add_member(client, budget=10.0)
+    login(client, "m@example.com")
+    r = client.get("/api/runs/limits")
+    assert r.status_code == 200, r.text
+    assert r.json()["run_max_spend_usd"] == 3.5 and r.json()["remaining_budget_usd"] == 10.0
+    # An active run's cap is held back from the budget, exactly as POST /api/runs counts it.
+    assert new_run(client, dataset(client), max_spend_usd=3.0).status_code == 201
+    assert client.get("/api/runs/limits").json()["remaining_budget_usd"] == 7.0
