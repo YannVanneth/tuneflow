@@ -195,6 +195,12 @@ SIGNED_IN |= {(m, "/api/workflows" + p) for m, p in [
     ("POST", "/{workflow_id}/check"), ("POST", "/{workflow_id}/start"),
     # The AI helper (ownership: test_workflows_assistant.py).
     ("POST", "/draft"), ("POST", "/{workflow_id}/assistant")]}
+# M6 before/after compare (ownership and runner auth: test_compare_api.py).
+SIGNED_IN |= {
+    ("POST", "/api/runner/runs/{run_id}/compare"),
+    ("GET", "/api/runs/{run_id}/compare"),
+    ("PUT", "/api/runs/{run_id}/compare/{idx}/vote"),
+}
 
 
 def _routes(app):
