@@ -6,7 +6,7 @@
 
 import {
   IconAlertTriangle, IconArrowLeft, IconChevronDown, IconCloudUpload, IconCpu, IconDownload,
-  IconExternalLink, IconMessages, IconPlayerStop, IconRefresh, IconWifiOff,
+  IconExternalLink, IconInfoCircle, IconPlayerStop, IconRefresh, IconWifiOff,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
@@ -138,10 +138,27 @@ function ResultTile({ icon, title, children, href }: { icon: React.ReactNode; ti
     : <div className={cls}>{body}</div>;
 }
 
-function ReadyCard({ run }: { run: RunDetail }) {
+/** What a skipped part (RunDetail.skipped) means for the person, in plain words. */
+const SKIPPED_NOTES: Record<string, string> = {
+  merge: "Your AI was saved, but the file for running it on your own computer could not be made.",
+  export_gguf: "Your AI was saved, but the file for running it on your own computer could not be made.",
+  evaluate: "The quality check could not run.",
+  compare: "The before/after answers could not be made.",
+};
+const SKIPPED_OTHER = "One extra part could not be made.";
+
+export function skippedNotes(skipped: string[]): string[] {
+  return [...new Set(skipped.map((s) => SKIPPED_NOTES[s] ?? SKIPPED_OTHER))];
+}
+
+const isLink = (uri: string) => /^https?:\/\//i.test(uri);
+
+/** The finished run: only results people can open or download. A file left on the rented computer (e.g.
+ *  "/workspace/out/...") is gone once it is switched off, so it never gets a tile. */
+export function ReadyCard({ run }: { run: RunDetail }) {
   const { t, num } = useI18n();
-  const gguf = run.artifacts.find((a) => a.kind === "gguf");
-  const ggufHref = gguf && /^https?:\/\//.test(gguf.uri) ? gguf.uri : undefined;
+  const gguf = run.artifacts.find((a) => a.kind === "gguf" && isLink(a.uri));
+  const notes = skippedNotes(run.skipped ?? []);
   return (
     <Card className="relative flex flex-col gap-4 overflow-hidden p-5">
       <RomduolCorner className="pointer-events-none absolute -top-2 -right-2 w-32 opacity-90" />
@@ -158,14 +175,17 @@ function ReadyCard({ run }: { run: RunDetail }) {
           </ResultTile>
         )}
         {gguf && (
-          <ResultTile icon={<IconDownload />} title={t("File for your own computer")} href={ggufHref}>
+          <ResultTile icon={<IconDownload />} title={t("File for your own computer")} href={gguf.uri}>
             {gguf.size_bytes != null ? fileSize(gguf.size_bytes, num) : t("Size not known yet")}
           </ResultTile>
         )}
-        <ResultTile icon={<IconMessages />} title={t("Compare answers")}>
-          {t("Before/after answers arrive in a later update")}
-        </ResultTile>
       </div>
+      {notes.length > 0 && (
+        <div role="note" className="flex items-start gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-[13px] text-neutral-600">
+          <IconInfoCircle className="mt-0.5 size-4 shrink-0 text-neutral-400" />
+          <ul className="flex flex-col gap-1">{notes.map((n) => <li key={n}>{t(n)}</li>)}</ul>
+        </div>
+      )}
     </Card>
   );
 }

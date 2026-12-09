@@ -34,6 +34,7 @@ describe("new-run form", () => {
     fireEvent.change(screen.getByLabelText("Choose a file"), { target: { files: [file] } });
 
     expect(await screen.findByText("640 conversations, ready")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Hugging Face repo/), { target: { value: "my-team/support-bot" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Start training ($0.32)" })).toBeEnabled(), { timeout: 3000 });
   });
 

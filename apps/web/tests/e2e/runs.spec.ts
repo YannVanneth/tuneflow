@@ -105,5 +105,46 @@ test("ready run shows where it was saved", async ({ page }) => {
   await expect(page.getByText("Your AI is ready")).toBeVisible();
   await expect(page.getByRole("link", { name: /Saved to Hugging Face/ })).toHaveAttribute("href", "https://huggingface.co/my-team/support-bot");
   await expect(page.getByText("1.9 GB")).toBeVisible();
-  await expect(page.getByText("Before/after answers arrive in a later update")).toBeVisible();
+  await expect(page.getByRole("link", { name: /File for your own computer/ })).toBeVisible();
+});
+
+test("ready run names the parts that could not be made", async ({ page }) => {
+  await mockRun(page, { ...RUN_READY, skipped: ["export_gguf"],
+    artifacts: [{ kind: "gguf", uri: "/workspace/out/model.gguf", size_bytes: 2_019_876_543, meta: {} }] });
+  await signIn(page, ADMIN);
+  await page.goto(`/runs/${RUN_READY.id}`);
+
+  await expect(page.getByText("Your AI is ready")).toBeVisible();
+  await expect(page.getByRole("note").filter({ hasText: "Your AI was saved" })).toHaveText("Your AI was saved, but the file for running it on your own computer could not be made.");
+  await expect(page.getByText("File for your own computer")).toHaveCount(0);
+  await expect(page.getByText(/workspace/)).toHaveCount(0);
+});
+
+test("runs list keeps refreshing after a failed fetch and says it is reconnecting", async ({ page }) => {
+  test.setTimeout(60_000);
+  let down = false;
+  await page.route("**/api/runs", (route) => (down ? route.fulfill({ status: 502, json: { detail: "down" } }) : route.fulfill({ json: RUN_LIST })));
+  await signIn(page, ADMIN);
+  await page.goto("/runs");
+  await expect(page.getByRole("article")).toHaveCount(3);
+
+  down = true;
+  await expect(page.getByText("Reconnecting…")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("article")).toHaveCount(3);
+  down = false;
+  await expect(page.getByText("Reconnecting…")).toBeHidden({ timeout: 25_000 });
+});
+
+test("a run opened after it ended loads its last log lines", async ({ page }) => {
+  const many = Array.from({ length: 450 }, (_, i) => ({ seq: i, ts: "2026-12-08T14:10:00Z", kind: "log", data: { level: "info", line: `step line ${i}` } }));
+  await page.route(`**/api/runs/${RUN_FAILED.id}`, (route) => route.fulfill({ json: RUN_FAILED }));
+  await page.route(`**/api/runs/${RUN_FAILED.id}/events*`, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const after = Number(q.get("after") ?? -1), limit = Number(q.get("limit") ?? 200);
+    return route.fulfill({ json: many.filter((e) => e.seq > after).slice(0, limit) });
+  });
+  await signIn(page, ADMIN);
+  await page.goto(`/runs/${RUN_FAILED.id}`);
+  await page.getByRole("button", { name: "Show technical details" }).click();
+  await expect(page.getByText("step line 449", { exact: true })).toBeVisible();
 });

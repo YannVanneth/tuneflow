@@ -54,4 +54,22 @@ describe("run polling", () => {
     expect(result.current.run?.status).toBe("cancelled");
     expect(detailCalls()).toBe(1);
   });
+
+  it("a run that already ended loads every event page, so the last log lines show", async () => {
+    detail = RUN_READY;
+    const many = Array.from({ length: 450 }, (_, i) => ({ seq: i, ts: "2026-12-10T08:00:00Z", kind: "log" as const, data: { level: "info", line: `line ${i}` } }));
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/events")) {
+        const q = new URL(url, "http://x").searchParams;
+        const after = Number(q.get("after")), limit = Number(q.get("limit"));
+        return json(many.filter((e) => e.seq > after).slice(0, limit));
+      }
+      return json(detail);
+    });
+    const { result } = renderHook(() => useRun(RUN_READY.id));
+    await flush();
+    await flush();
+    expect(result.current.events.at(-1)?.seq).toBe(449);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/events")).length).toBe(3);
+  });
 });

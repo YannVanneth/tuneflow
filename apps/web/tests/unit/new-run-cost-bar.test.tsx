@@ -34,6 +34,18 @@ describe("new-run cost bar", () => {
     expect(screen.getByRole("button", { name: /Start training/ })).toBeDisabled();
   });
 
+  it("a limit below the worst case suggests one with room for saving, rounded up to 50 cents", () => {
+    // usd_high 0.55 x 1.25 = 0.6875 -> $1.00
+    render(<CostBar {...ready} maxSpend={0.4} onStart={() => {}} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Set the limit to $1.00 or more");
+    expect(alert).toHaveTextContent("The limit should leave room for saving your AI at the end.");
+    expect(alert).not.toHaveTextContent("Raise the limit");
+    // 2.10 x 1.25 = 2.625 -> $3.00; 2.00 x 1.25 = 2.50 stays $2.50
+    expect(startBlocker({ ...ready, maxSpend: 1, estimate: { ...ESTIMATE, usd_high: 2.1 } })!.message).toContain("$3.00 or more");
+    expect(startBlocker({ ...ready, maxSpend: 1, estimate: { ...ESTIMATE, usd_high: 2 } })!.message).toContain("$2.50 or more");
+  });
+
   it("over the team limit shows a warning and disables start", () => {
     render(<CostBar {...ready} estimate={{ ...ESTIMATE, fits_run_cap: false }} onStart={() => {}} />);
     expect(screen.getByRole("alert")).toHaveTextContent("more than your team allows for one training");
