@@ -49,7 +49,7 @@ def _range_message(field: NodeField) -> str:
     return f"“{field.label}” must be at most {fmt(field.max)}."
 
 
-def _value_problem(node: GraphNode, field: NodeField, v: Any) -> Problem | None:
+def value_problem(node: GraphNode, field: NodeField, v: Any) -> Problem | None:
     """A plain problem when a value of the right kind is still not allowed. None = fine (None is always Auto)."""
     if v is None:
         return None
@@ -112,7 +112,7 @@ def compile_graph(graph: Graph) -> tuple[RunChoices | None, list[Problem]]:
 
     for n in graph.nodes:
         for field in NODE_TYPE_BY_ID[n.type].fields:
-            p = _value_problem(n, field, n.config.get(field.key))
+            p = value_problem(n, field, n.config.get(field.key))
             if p:
                 problems.append(p)
 
