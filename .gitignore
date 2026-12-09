@@ -1,0 +1,14 @@
+.superpowers/
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+/data/
+apps/api/data/
+*.egg-info/
+dist/
+.DS_Store
+.claude/settings.local.json

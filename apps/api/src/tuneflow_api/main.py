@@ -1,0 +1,34 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+
+from tuneflow_api.core import config
+from tuneflow_api.core.instance_key import load_or_create_instance_keys
+from tuneflow_api.db import Base, make_session_factory
+
+
+def create_app(data_dir: Path | None = None, database_url: str | None = None) -> FastAPI:
+    data_dir = data_dir or config.DEFAULT_DATA_DIR
+    database_url = database_url or config.DEFAULT_DATABASE_URL
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.keys = load_or_create_instance_keys(data_dir)
+        app.state.data_dir = data_dir
+        app.state.session_factory = make_session_factory(database_url)
+        from tuneflow_api import models  # noqa: F401  (register tables)
+
+        Base.metadata.create_all(app.state.session_factory.kw["bind"])
+        yield
+
+    app = FastAPI(title="TuneFlow API", lifespan=lifespan, root_path="")
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    return app
+
+
+app = create_app()
