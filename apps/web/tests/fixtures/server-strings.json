@@ -11,6 +11,7 @@
     "The AI provider did not accept the saved key. Ask your admin to check it in Settings.",
     "The AI provider is busy right now. Try again in a few minutes.",
     "The AI provider declined to write examples from some of this text.",
+    "Ask your admin to enter this AI model's price in Settings before making examples.",
     "Making these examples would go over your monthly budget. Ask your admin to raise it.",
     "Making examples stopped before it was finished. Try again.",
     "No examples could be made from these files. Try adding more files with more text.",
@@ -21,7 +22,7 @@
     "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
     "Your files have enough text for about {n} examples. Add more files for more.",
     "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
-    "The price of the AI model {model} isn't known, so the cost shows as $0. Your admin can enter its price in Settings.",
+    "The price of the AI model {model} isn't known, so examples can't be made with it yet. Your admin can enter its price in Settings.",
     "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.",
     "This is more than the ${left} left in your monthly budget."
   ],

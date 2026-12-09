@@ -9,8 +9,8 @@ export const KM_BUILD_SERVER: Record<string, string> = {
     "ឯកសាររបស់អ្នកមានអត្ថបទគ្រប់គ្រាន់សម្រាប់ឧទាហរណ៍ប្រហែល {n}។ សូមបន្ថែមឯកសារ ដើម្បីបានច្រើនជាងនេះ។",
   "Demo mode: a built-in demo AI writes the examples, so nothing is charged.":
     "របៀបសាកល្បង៖ AI សាកល្បងដែលមានស្រាប់សរសេរឧទាហរណ៍ ដូច្នេះមិនគិតថ្លៃអ្វីទេ។",
-  "The price of the AI model {model} isn't known, so the cost shows as $0. Your admin can enter its price in Settings.":
-    "មិនដឹងតម្លៃរបស់ម៉ូដែល AI {model} ទេ ដូច្នេះតម្លៃបង្ហាញជា $០។ អ្នកគ្រប់គ្រងអាចបញ្ចូលតម្លៃរបស់វានៅក្នុងការកំណត់។",
+  "The price of the AI model {model} isn't known, so examples can't be made with it yet. Your admin can enter its price in Settings.":
+    "មិនដឹងតម្លៃរបស់ម៉ូដែល AI {model} ទេ ដូច្នេះមិនទាន់អាចបង្កើតឧទាហរណ៍ជាមួយវាបានទេ។ អ្នកគ្រប់គ្រងអាចបញ្ចូលតម្លៃរបស់វានៅក្នុងការកំណត់។",
   "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.":
     "ម៉ូដែល AI {model} សរសេរឧទាហរណ៍។ វាឈប់មុនពេលតម្លៃលើស ${usd}។",
   "This is more than the ${left} left in your monthly budget.": "នេះច្រើនជាង ${left} ដែលនៅសល់ក្នុងថវិកាប្រចាំខែរបស់អ្នក។",
@@ -183,6 +183,8 @@ export const KM_BUILDS: Record<string, string> = {
     "អ្នកផ្តល់សេវា AI មិនទទួលយកសោដែលបានរក្សាទុកទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យវានៅក្នុងការកំណត់។",
   "The AI provider is busy right now. Try again in a few minutes.": "អ្នកផ្តល់សេវា AI រវល់ពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
   "The AI provider declined to write examples from some of this text.": "អ្នកផ្តល់សេវា AI បានបដិសេធមិនសរសេរឧទាហរណ៍ពីអត្ថបទមួយចំនួននេះ។",
+  "Ask your admin to enter this AI model's price in Settings before making examples.":
+    "សូមឱ្យអ្នកគ្រប់គ្រងបញ្ចូលតម្លៃរបស់ម៉ូដែល AI នេះនៅក្នុងការកំណត់ មុនពេលបង្កើតឧទាហរណ៍។",
   "Making these examples would go over your monthly budget. Ask your admin to raise it.":
     "ការបង្កើតឧទាហរណ៍ទាំងនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមឱ្យអ្នកគ្រប់គ្រងបង្កើនវា។",
   "Making examples stopped before it was finished. Try again.": "ការបង្កើតឧទាហរណ៍បានឈប់មុនពេលបញ្ចប់។ សូមព្យាយាមម្តងទៀត។",

@@ -7,6 +7,8 @@ Rough rules:
 - usd_high = 1.5x the expected input and 2x the expected output. Generation stops before the call that would
   take the spend past min(usd_high x 1.2, the monthly budget left).
 - AI spend counts toward the same monthly budget as GPU runs.
+- With a model whose price isn't known (and not in demo mode) nothing is made: the estimate says so and
+  generating refuses with `price_unknown`, since no cap could be enforced.
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ EXPLAIN: dict[str, str] = {
     "some_parts": "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
     "need_more_files": "Your files have enough text for about {n} examples. Add more files for more.",
     "demo": "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
-    "no_price": ("The price of the AI model {model} isn't known, so the cost shows as $0. "
+    "no_price": ("The price of the AI model {model} isn't known, so examples can't be made with it yet. "
                  "Your admin can enter its price in Settings."),
     "priced": "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.",
     "over_budget": "This is more than the ${left} left in your monthly budget.",

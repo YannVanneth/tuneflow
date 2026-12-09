@@ -118,6 +118,15 @@ def _owner(db, b: DatasetBuild) -> User:
     return db.get(User, b.user_id)
 
 
+def _known_price(settings) -> tuple[float, float]:
+    """The AI model's price; with none known no spending cap can be kept, so nothing is made (the demo AI is
+    free and always priced)."""
+    price = llm_price(settings)
+    if price is None:
+        raise HTTPException(400, BUILD_ERRORS["price_unknown"])
+    return price
+
+
 def _has_text(db, b: DatasetBuild) -> bool:
     return bool(db.scalar(select(func.count()).select_from(BuildChunk).where(BuildChunk.build_id == b.id)))
 
@@ -140,6 +149,7 @@ async def start_generating(build_id: str, body: GenerateRequest, user: CurrentUs
         raise HTTPException(409, BUSY)
     if not _has_text(db, b):
         raise HTTPException(400, NO_TEXT)
+    _known_price(settings)
     # No await from the budget check to the commit: on the API's event loop, a second build started at the
     # same moment checks only after this one's hold is saved, so the two can't both spend the same money.
     est, plan = make_estimate(db, b, _owner(db, b), settings, body.target_examples)
@@ -268,7 +278,7 @@ async def more_like_this(build_id: str, body: MoreLikeThis, user: CurrentUser, d
     user_msg = more_like_prompt(b.goal, chunk.text if chunk else None, chunk.heading if chunk else None,
                                 source.name if source else None, example, body.n)
     system = system_prompt(b.goal)
-    high = call_usd(llm_price(settings), count_tokens(system + user_msg) * 1.5, body.n * MORE_OUT_TOKENS * 2 + 1000)
+    high = call_usd(_known_price(settings), count_tokens(system + user_msg) * 1.5, body.n * MORE_OUT_TOKENS * 2 + 1000)
     if high > available_budget_usd(db, _owner(db, b)):
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     try:

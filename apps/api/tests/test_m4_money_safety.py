@@ -356,3 +356,45 @@ def test_i4_build_upload_sent_in_chunks_is_cut_off_at_the_limit(app, client, mem
     small, ctype = multipart(100)
     r = client.post(f"/api/builds/{bid}/sources", content=iter([small]), headers={"content-type": ctype})
     assert r.status_code == 201, r.text
+
+
+# --- I5: an AI model with no known price must not spend without limit -----------------------------------
+
+
+def unpriced_model(client):
+    from tests.helpers_runs import login_admin
+
+    login_admin(client)
+    r = client.put("/api/settings/llm", json={"provider": "openai_compatible", "base_url": "https://ai.example.com/v1",
+                                              "api_key": "k-x", "model": "mystery-model"})
+    assert r.status_code == 200, r.text
+    login(client, "m@example.com")
+
+
+def test_i5_unknown_price_is_said_plainly_and_nothing_is_made(app, client, member, fake):
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+    from tuneflow_api.builds.estimate import EXPLAIN
+
+    bid = build_for(app, member)
+    unpriced_model(client)
+    est = client.get(f"/api/builds/{bid}/estimate").json()
+    assert EXPLAIN["no_price"].format(model="mystery-model") in est["explanations"]
+    r = client.post(f"/api/builds/{bid}/generate", json={})
+    assert r.status_code == 400 and r.json()["detail"] == BUILD_ERRORS["price_unknown"]
+    assert fake.requests == []
+    db = session(app)
+    assert db.get(DatasetBuild, bid).status == "ready" and db.get(BuildBudgetHold, bid) is None
+    db.close()
+
+
+def test_i5_more_like_this_refuses_with_an_unknown_price(app, client, member, fake):
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+
+    bid = build_for(app, member, status="reviewing")
+    db = session(app)
+    ex = add_examples(db, bid, 12)[0].id
+    db.close()
+    unpriced_model(client)
+    r = client.post(f"/api/builds/{bid}/examples/more", json={"example_id": ex})
+    assert r.status_code == 400 and r.json()["detail"] == BUILD_ERRORS["price_unknown"]
+    assert fake.requests == []

@@ -14,6 +14,7 @@ BUILD_ERRORS: dict[str, str] = {
     "llm_key_invalid": "The AI provider did not accept the saved key. Ask your admin to check it in Settings.",
     "llm_rate_limited": "The AI provider is busy right now. Try again in a few minutes.",
     "llm_refused": "The AI provider declined to write examples from some of this text.",
+    "price_unknown": "Ask your admin to enter this AI model's price in Settings before making examples.",
     "over_monthly_budget": "Making these examples would go over your monthly budget. Ask your admin to raise it.",
     "gen_interrupted": "Making examples stopped before it was finished. Try again.",
     "no_examples": "No examples could be made from these files. Try adding more files with more text.",
