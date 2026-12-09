@@ -39,7 +39,14 @@ from tuneflow_api.builds.views import build_out, source_out
 from tuneflow_api.ingest.chunk import chunk
 from tuneflow_api.ingest.extract import IngestError, extract_text
 from tuneflow_api.ingest.url_fetch import fetch_url
-from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild, User
+from tuneflow_api.models import (
+    BuildBudgetHold,
+    BuildChunk,
+    BuildExample,
+    BuildSource,
+    DatasetBuild,
+    User,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/builds", tags=["builds"])
@@ -53,6 +60,7 @@ NOT_FOUND = "That set of examples could not be found."
 SOURCE_NOT_FOUND = "That file could not be found. It may have been removed already."
 LOCKED = "Files can't be added or removed while examples are being made or checked."
 TOO_MANY = f"Add up to {MAX_FILES_PER_UPLOAD} files at a time."
+BUSY_DELETE = "Examples are being made for this set right now. Wait until they are finished, then delete it."
 
 _in_flight: set[str] = set()  # source ids being read by this process
 
@@ -234,6 +242,10 @@ def get_build(build_id: str, request: Request, tasks: BackgroundTasks, user: Cur
 @router.delete("/{build_id}", status_code=204)
 async def delete_build(build_id: str, request: Request, user: CurrentUser, db: DbSession):
     b = _visible_build(db, user, build_id)
+    if b.status == "generating":  # its spend is still coming in; a stuck build is freed by the worker's cron
+        raise HTTPException(409, BUSY_DELETE)
+    # What it already cost stays in the llm_spend ledger; only the hold on the budget goes.
+    db.execute(delete(BuildBudgetHold).where(BuildBudgetHold.build_id == b.id))
     db.execute(delete(BuildExample).where(BuildExample.build_id == b.id))
     db.execute(delete(BuildChunk).where(BuildChunk.build_id == b.id))
     db.execute(delete(BuildSource).where(BuildSource.build_id == b.id))

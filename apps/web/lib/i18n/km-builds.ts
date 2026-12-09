@@ -26,6 +26,8 @@ export const KM_BUILD_SERVER: Record<string, string> = {
     "មានតែឧទាហរណ៍ {n} ប៉ុណ្ណោះដែលរួចរាល់សម្រាប់ប្រើ។ ការបង្វឹកត្រូវការយ៉ាងតិច {min}៖ សូមរក្សាឧទាហរណ៍ឱ្យបានច្រើនជាងនេះ (ឧទាហរណ៍ដែលមិនចូលចិត្ត និងសំណួរសាកល្បង មិនត្រូវបានប្រើសម្រាប់ការបង្វឹកទេ) ឬបង្កើតបន្ថែម។",
   "That file could not be found. It may have been removed already.": "រកមិនឃើញឯកសារនោះទេ។ ប្រហែលជាវាត្រូវបានដកចេញរួចហើយ។",
   "That set of examples could not be found.": "រកមិនឃើញសំណុំឧទាហរណ៍នោះទេ។",
+  "Examples are being made for this set right now. Wait until they are finished, then delete it.":
+    "ឧទាហរណ៍កំពុងត្រូវបានបង្កើតសម្រាប់សំណុំនេះឥឡូវនេះ។ សូមរង់ចាំរហូតដល់វារួចរាល់ បន្ទាប់មកលុបវា។",
   "The app's background worker isn't reachable right now. Wait a minute and try again.":
     "មិនអាចទាក់ទងកម្មវិធីធ្វើការនៅពីក្រោយបានទេពេលនេះ។ សូមរង់ចាំមួយនាទី ហើយព្យាយាមម្តងទៀត។",
   "This works once the examples are made and ready to check.": "វាដំណើរការនៅពេលឧទាហរណ៍ត្រូវបានបង្កើត និងរួចរាល់សម្រាប់ពិនិត្យ។",

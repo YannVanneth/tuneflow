@@ -41,7 +41,7 @@ from tuneflow_api.estimator import count_tokens
 from tuneflow_api.llm.factory import get_llm, llm_price
 from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild, User
-from tuneflow_api.runs.budget import available_budget_usd, hold_for_build
+from tuneflow_api.runs.budget import available_budget_usd, hold_for_build, record_llm_spend
 from tuneflow_api.runs.schemas import DatasetOut
 
 log = logging.getLogger(__name__)
@@ -276,12 +276,15 @@ async def more_like_this(build_id: str, body: MoreLikeThis, user: CurrentUser, d
         result = await llm.generate_json(system=system, user=user_msg, schema=GeneratedExamples,
                                          max_tokens=min(16000, body.n * MORE_OUT_TOKENS * 3 + 4000))
     except LlmError as exc:
-        b.gen_cost_usd = (b.gen_cost_usd or 0.0) + float(getattr(exc, "cost_usd", 0.0))
+        lost = float(getattr(exc, "cost_usd", 0.0))
+        b.gen_cost_usd = (b.gen_cost_usd or 0.0) + lost
+        record_llm_spend(db, b.user_id, b.id, lost)
         db.commit()
         log.warning("more like this for %s failed: %s", b.id, exc)
         status, code = MORE_ERRORS.get(exc.code, (502, "unknown"))
         raise HTTPException(status, BUILD_ERRORS[code]) from None
     b.gen_cost_usd = (b.gen_cost_usd or 0.0) + result.cost_usd
+    record_llm_spend(db, b.user_id, b.id, result.cost_usd)
     seen = _others_index(db, b)
     made: list[BuildExample] = []
     for ex in result.parsed.examples[: body.n]:

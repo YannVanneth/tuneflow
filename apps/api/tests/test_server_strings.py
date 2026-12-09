@@ -21,7 +21,7 @@ LIST = Path(__file__).resolve().parents[2] / "web" / "tests" / "fixtures" / "ser
 def server_strings() -> dict[str, list[str]]:
     routes = [build_examples.NOT_FOUND, build_examples.EXAMPLE_NOT_FOUND, build_examples.NO_TEXT,
               build_examples.BUSY, build_examples.NOT_REVIEWING, build_examples.BAD_TURNS,
-              build_examples.WORKER_DOWN, builds.NOT_FOUND, builds.SOURCE_NOT_FOUND, builds.LOCKED, TOO_FEW]
+              build_examples.WORKER_DOWN, builds.NOT_FOUND, builds.SOURCE_NOT_FOUND, builds.LOCKED, builds.BUSY_DELETE, TOO_FEW]
     return {
         "build_errors": list(BUILD_ERRORS.values()),
         "estimate_explanations": list(EXPLAIN.values()),

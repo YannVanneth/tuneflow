@@ -28,6 +28,7 @@
     "Add some files with text first. Their text is still being read, or none could be found.",
     "Each example needs a question from the person followed by an answer, taking turns, and no message may be empty.",
     "Examples are already being made, or were made, for this set. Start a new one to make more.",
+    "Examples are being made for this set right now. Wait until they are finished, then delete it.",
     "Files can't be added or removed while examples are being made or checked.",
     "Only {n} examples are ready to use. Training needs at least {min}: keep more examples (thumbs-down examples and test questions are not used for training), or make more.",
     "That file could not be found. It may have been removed already.",

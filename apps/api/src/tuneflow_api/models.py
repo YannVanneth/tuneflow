@@ -174,6 +174,19 @@ class BuildBudgetHold(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class LlmSpend(Base):
+    """Every amount paid to the AI provider for making examples, kept even when its build is deleted: the
+    monthly budget counts AI spend from here, by when it was spent. build_id is not a foreign key, so deleting
+    a build leaves its spend in place. A new table, so create_all covers existing databases."""
+
+    __tablename__ = "llm_spend"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    build_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 class BuildSource(Base):
     """One uploaded file or web page of a build."""
 

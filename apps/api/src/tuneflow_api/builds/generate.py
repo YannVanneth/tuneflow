@@ -28,6 +28,7 @@ from tuneflow_api.builds.prompts import GeneratedExamples, system_prompt, user_p
 from tuneflow_api.builds.quality import DuplicateIndex, check_example
 from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild
+from tuneflow_api.runs.budget import record_llm_spend
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +112,14 @@ def _exists(db: Session, build_id: str) -> bool:
     return db.scalar(select(DatasetBuild.id).where(DatasetBuild.id == build_id)) is not None
 
 
+def _spent_on_gone(db: Session, user_id: int, build_id: str, cost: float) -> None:
+    """A call finished after its build was deleted: what it cost still counts against the budget."""
+    if cost > 0:
+        db.rollback()
+        record_llm_spend(db, user_id, build_id, cost)
+        db.commit()
+
+
 def _drop_orphans(db: Session, build_id: str) -> None:
     """The build was deleted mid-run: remove any example saved for it after its own clean-up ran."""
     db.rollback()
@@ -137,9 +146,12 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
     b.progress = 0.0
     db.commit()
 
+    user_id = b.user_id
+
     def save(cost: float) -> None:
         st.done += 1
         b.gen_cost_usd = (b.gen_cost_usd or 0.0) + cost
+        record_llm_spend(db, user_id, build_id, cost)
         b.progress = round(st.done / max(1, len(order)), 4)
         db.commit()
 
@@ -170,6 +182,7 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
                 cost = result.cost_usd
                 if not _exists(db, build_id):
                     st.stop = st.gone = True
+                    _spent_on_gone(db, user_id, build_id, cost)
                     return
                 for ex in result.parsed.examples:
                     msgs = [m.model_dump() for m in ex.messages]
@@ -186,6 +199,7 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
             if st.gone or not _exists(db, build_id):
                 st.stop = st.gone = True
                 db.rollback()
+                _spent_on_gone(db, user_id, build_id, cost)
                 return
             st.spent += cost
             save(cost)
