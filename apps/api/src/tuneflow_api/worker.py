@@ -1,6 +1,7 @@
 """Background worker (arq). Run with: arq tuneflow_api.worker.WorkerSettings
 
-Jobs: start_run, cancel_run, teardown_run (queued by the API). Crons: watchdog every minute and the
+Jobs: start_run, cancel_run, teardown_run (queued by the API). Without a Vast.ai key the jobs and crons
+still run: runs are stopped and every machine that cannot be destroyed is logged loudly each minute. Crons: watchdog every minute and the
 orphan sweep every 5 minutes; together they guarantee every rented GPU is shut down (runs/lifecycle.py).
 The job context carries a session factory, the instance keys and a Vast client factory; tests put a
 FakeVast factory in it.
@@ -15,7 +16,7 @@ from arq.connections import RedisSettings
 
 from tuneflow_api.connection_tests import resolve_public_url
 from tuneflow_api.core import config
-from tuneflow_api.core.instance_key import load_or_create_instance_keys
+from tuneflow_api.core.instance_key import install_id, load_or_create_instance_keys
 from tuneflow_api.db import Base, make_session_factory
 from tuneflow_api.models import Run
 from tuneflow_api.providers.vast.demo import DemoVast
@@ -79,7 +80,21 @@ async def _vast(ctx: dict, settings: SettingsService):
 
 
 async def start_run(ctx: dict, run_id: str) -> None:
-    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+    async with _session(ctx) as (db, settings):
+        try:
+            await _start_run(ctx, db, settings, run_id)
+        except Exception as exc:
+            # Crashed before lifecycle.start_run took over (it handles its own failures): don't leave the run
+            # queued, holding its cap against the monthly budget. Nothing was rented yet.
+            log.exception("start_run job for %s crashed", run_id)
+            db.rollback()
+            run = db.get(Run, run_id)
+            if run is not None and run.status == "queued":
+                lifecycle.finalize(db, run, "failed", "unknown", f"the start job crashed: {type(exc).__name__}")
+
+
+async def _start_run(ctx: dict, db, settings: SettingsService, run_id: str) -> None:
+    async with _vast(ctx, settings) as vast:
         run = db.get(Run, run_id)
         if run is None or run.status != "queued":
             return
@@ -104,26 +119,22 @@ async def start_run(ctx: dict, run_id: str) -> None:
 
 async def cancel_run(ctx: dict, run_id: str) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.cancel_run(db, vast, run_id)
+        await lifecycle.cancel_run(db, vast, run_id)
 
 
 async def teardown_run(ctx: dict, run_id: str) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.finish_run(db, vast, run_id)
+        await lifecycle.finish_run(db, vast, run_id)
 
 
 async def watchdog(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.watchdog(db, vast)
+        await lifecycle.watchdog(db, vast)
 
 
 async def orphan_sweep(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.orphan_sweep(db, vast)
+        await lifecycle.orphan_sweep(db, vast, install_id=install_id(ctx["keys"].hmac_key))
 
 
 class WorkerSettings:

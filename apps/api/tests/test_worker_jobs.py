@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from tests.fakes.vast import FakeVast, make_offer
 from tests.helpers_runs import make_booted_run, make_dataset, make_run, make_user
+from tuneflow_api.core.instance_key import install_id
 from tuneflow_api.models import Dataset, Run, User
 from tuneflow_api.settings_service import SettingsService
 
@@ -96,7 +97,7 @@ def test_worker_crons_and_cancel(ctx):
     run.cancel_requested = True
     db.commit()
     db.close()
-    stray = ctx["vast"].add_stray("tuneflow-run_gone")
+    stray = ctx["vast"].add_stray(f"tuneflow-{install_id(ctx['keys'].hmac_key)}-run_gone")
     asyncio.run(worker.cancel_run(ctx, "run_test"))
     assert run_status(ctx).status == "cancelled"
     asyncio.run(worker.watchdog(ctx))

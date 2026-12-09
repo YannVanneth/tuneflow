@@ -7,9 +7,10 @@ Cost safety (CLAUDE.md hard rule 6):
 - every rented machine is recorded in `instances` right after it is rented, and destroyed when its run
   ends: by start_run's own failure path, by finish_run/cancel_run, by the watchdog (silent machine,
   spend cap, machine gone, finished run still holding a machine) and by the orphan sweep (any
-  `tuneflow-*` machine no active run owns, plus retries of destroys that failed);
+  `tuneflow-<install id>-*` machine no active run owns, plus retries of destroys that failed);
 - a run never starts above its own cap, the team's per-run limit or the person's monthly budget left;
-- while a run is going, spent_usd = dph x hours rented, refreshed every watchdog tick (once a minute).
+- while a run is going, spent_usd = internet charges (counted in full once the machine is rented) + dph x hours
+  rented, refreshed every watchdog tick (once a minute).
 
 The functions here take a SQLAlchemy session and a VastClient, so tests drive them with FakeVast.
 """
@@ -21,10 +22,11 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from tuneflow_api.estimator import rank_offers, training_plan
+from tuneflow_api.core.instance_key import install_id as install_id_for
+from tuneflow_api.estimator import rank_offers, training_plan, transfer_usd
 from tuneflow_api.estimator.catalog import get_model
 from tuneflow_api.estimator.estimate import (
     NoOfferFits,
@@ -33,9 +35,9 @@ from tuneflow_api.estimator.estimate import (
     offer_query,
     offer_usd_high,
 )
-from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunEvent, User
+from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunCharge, RunEvent, User
 from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
-from tuneflow_api.runs.budget import remaining_budget_usd
+from tuneflow_api.runs.budget import available_budget_usd, reserved_usd  # noqa: F401 (re-exported)
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
 from tuneflow_api.runs.schemas import (
     ACTIVE_PHASES,
@@ -51,9 +53,11 @@ JOBSPEC_ENV = "TF_JOBSPEC_B64"
 ONSTART = f'echo "${JOBSPEC_ENV}" | base64 -d > /job.json && tuneflow-runner run --spec /job.json'
 MAX_CREATE_TRIES = 3
 PROVISION_TIMEOUT = timedelta(minutes=10)
+QUEUED_TIMEOUT = timedelta(minutes=10)  # the worker never picked the run up (lost job, worker down)
 BOOT_TIMEOUT = timedelta(minutes=25)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
 LIVE_INSTANCE = ("creating", "running", "destroy_failed")
+LOST_REPLY_CODES = ("unavailable", "unknown")  # create errors after which Vast may have rented the machine
 RENTED_PHASES = frozenset(ACTIVE_PHASES - {"queued", "provisioning"})
 
 VAST_ERROR_TO_CODE = {
@@ -64,8 +68,28 @@ VAST_ERROR_TO_CODE = {
 }
 
 
-def label_for(run_id: str) -> str:
-    return f"{LABEL_PREFIX}{run_id}"
+def label_for(install_id: str, run_id: str) -> str:
+    """"tuneflow-<install id>-<run id>": the install id keeps two installs on one Vast.ai account apart."""
+    return f"{LABEL_PREFIX}{install_id}-{run_id}"
+
+
+def label_is_for_run(label: str, run_id: str) -> bool:
+    """This run's label, from this or the old "tuneflow-<run id>" form. Run ids are 64 random bits, so a
+    label ending in this run's id belongs to it."""
+    return label == f"{LABEL_PREFIX}{run_id}" or (label.startswith(LABEL_PREFIX) and label.endswith(f"-{run_id}"))
+
+
+def run_id_in_label(db: Session, label: str, install_id: str) -> str | None:
+    """The run id of a machine this install rented, or None when the machine is not ours. Labels of the old
+    "tuneflow-<run id>" form (before install ids) count as ours only if that run exists here."""
+    own = f"{LABEL_PREFIX}{install_id}-"
+    if label.startswith(own):
+        return label[len(own):]
+    if label.startswith(LABEL_PREFIX):
+        legacy = label[len(LABEL_PREFIX):]
+        if legacy.startswith("run_") and db.get(Run, legacy) is not None:
+            return legacy
+    return None
 
 
 def _now() -> datetime:
@@ -82,22 +106,6 @@ def aware(dt: datetime | None) -> datetime | None:
 # --- money -----------------------------------------------------------------------------------------
 
 
-def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None) -> float:
-    """Money this person's other active runs may still spend (cap - spent so far)."""
-    q = select(func.coalesce(func.sum(Run.cost_cap_usd - Run.spent_usd), 0.0)).where(
-        Run.user_id == user_id, Run.status.in_(ACTIVE_PHASES)
-    )
-    if exclude_run_id:
-        q = q.where(Run.id != exclude_run_id)
-    return max(0.0, float(db.scalar(q) or 0.0))
-
-
-def available_budget_usd(db: Session, user: User, *, exclude_run_id: str | None = None) -> float:
-    """Monthly budget left once every other active run is allowed to reach its cap."""
-    left = remaining_budget_usd(db, user) - reserved_usd(db, user.id, exclude_run_id=exclude_run_id)
-    return max(0.0, round(left, 2))
-
-
 def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str | None:
     """The ErrorCode that forbids starting this run, or None."""
     if run.cost_cap_usd > team_cap_usd + 1e-9:
@@ -107,13 +115,24 @@ def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str
     return None
 
 
-def spend_at(run: Run, at: datetime) -> float:
-    """dph x hours rented, never shown above cap + one minute of price."""
+def fixed_usd(db: Session, run_id: str) -> float:
+    """One-off charges counted from the moment the machine is rented (internet use)."""
+    charge = db.get(RunCharge, run_id)
+    return charge.transfer_usd if charge is not None else 0.0
+
+
+def spend_at(run: Run, at: datetime, fixed: float = 0.0) -> float:
+    """fixed charges + dph x hours rented, never shown above cap + one minute of price."""
     started = aware(run.started_at)
     if started is None or not run.dph_usd:
         return run.spent_usd or 0.0
     hours = max(0.0, (at - started).total_seconds() / 3600.0)
-    return round(min(run.dph_usd * hours, run.cost_cap_usd + run.dph_usd / 60.0), 6)
+    return round(min(fixed + run.dph_usd * hours, run.cost_cap_usd + run.dph_usd / 60.0), 6)
+
+
+def gpu_still_rented(db: Session) -> bool:
+    """True while any machine this app rented is not known to be destroyed."""
+    return db.scalars(select(Instance.id).where(Instance.status.in_(LIVE_INSTANCE))).first() is not None
 
 
 # --- ending a run ----------------------------------------------------------------------------------
@@ -124,7 +143,7 @@ def finalize(db: Session, run: Run, status: str, code: str | None = None, detail
     """Move an active run to a final status. False (and no change) when it already ended, so a late
     callback or a second worker can never reopen or overwrite a finished run."""
     at = at or _now()
-    values: dict = {"status": status, "finished_at": at, "spent_usd": spend_at(run, at)}
+    values: dict = {"status": status, "finished_at": at, "spent_usd": spend_at(run, at, fixed_usd(db, run.id))}
     if status == "ready":
         values["progress"] = 1.0
         values["eta_seconds"] = 0
@@ -141,11 +160,20 @@ def finalize(db: Session, run: Run, status: str, code: str | None = None, detail
     return bool(changed)
 
 
-async def teardown(db: Session, vast: VastClient, run_id: str) -> bool:
-    """Destroy every machine this run rented. True when none is left running."""
+async def teardown(db: Session, vast: VastClient | None, run_id: str) -> bool:
+    """Destroy every machine this run rented. True when none is left running.
+
+    With no Vast client (the key is missing or can no longer be read) nothing can be destroyed: each machine
+    is logged loudly and stays on the books, so the watchdog tries again every minute."""
     all_gone = True
     rows = db.scalars(select(Instance).where(Instance.run_id == run_id, Instance.status.in_(LIVE_INSTANCE)))
     for inst in rows.all():
+        if vast is None:
+            log.error("GPU STILL RENTED: cannot shut down instance %s of run %s because Vast.ai is not "
+                      "connected. Save the Vast.ai key in Settings, or destroy it in the Vast.ai console.",
+                      inst.vast_id, run_id)
+            all_gone = False
+            continue
         try:
             await vast.destroy_instance(inst.vast_id)
         except Exception as exc:  # noqa: BLE001 - the sweep retries; never stop tearing down the others
@@ -159,29 +187,31 @@ async def teardown(db: Session, vast: VastClient, run_id: str) -> bool:
     return all_gone
 
 
-async def _destroy_by_label(vast: VastClient, run_id: str) -> None:
+async def _destroy_by_label(vast: VastClient | None, run_id: str) -> None:
     """Destroy machines Vast has under this run's label that we never recorded (lost create replies)."""
+    if vast is None:
+        return
     try:
         for info in await vast.list_instances():
-            if info.label == label_for(run_id):
+            if label_is_for_run(info.label, run_id):
                 await vast.destroy_instance(info.id)
     except Exception as exc:  # noqa: BLE001 - the orphan sweep is the backstop
         log.warning("cleanup by label for %s failed: %s", run_id, exc)
 
 
-async def fail(db: Session, vast: VastClient, run: Run, code: str, detail: str | None = None) -> None:
+async def fail(db: Session, vast: VastClient | None, run: Run, code: str, detail: str | None = None) -> None:
     finalize(db, run, "failed", code, detail)
     await teardown(db, vast, run.id)
 
 
-async def finish_run(db: Session, vast: VastClient, run_id: str) -> None:
+async def finish_run(db: Session, vast: VastClient | None, run_id: str) -> None:
     """Worker job after the runner reported succeeded/failed: shut the GPU down."""
     run = db.get(Run, run_id)
     if run is not None and run.status in FINAL_PHASES:
         await teardown(db, vast, run_id)
 
 
-async def cancel_run(db: Session, vast: VastClient, run_id: str) -> None:
+async def cancel_run(db: Session, vast: VastClient | None, run_id: str) -> None:
     run = db.get(Run, run_id)
     if run is None or run.status in FINAL_PHASES:
         if run is not None:
@@ -258,7 +288,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
         await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
         return
     try:
-        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd)
+        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd, exclude_run_id=run.id)
     except NoOfferFits as exc:
         await fail(db, vast, run, "no_gpu_available", str(exc))
         return
@@ -286,6 +316,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     run.jobspec_json = spec_json
     db.commit()
 
+    label = label_for(install_id_for(hmac_key), run.id)
     tried: list[str] = []
     for offer in candidates[:MAX_CREATE_TRIES]:
         db.refresh(run)
@@ -294,27 +325,66 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             return
         try:
             vast_id = await vast.create_instance(offer.id, image=image, env=env, disk_gb=disk,
-                                                 label=label_for(run.id), onstart=ONSTART)
+                                                 label=label, onstart=ONSTART)
         except VastError as exc:
             tried.append(f"offer {offer.id}: {exc.code}")
+            if exc.code in LOST_REPLY_CODES:
+                # A timeout or a 5xx after Vast may already have rented the machine: look before renting
+                # another one, or the run would pay for two and the sweep would later destroy one.
+                if await _adopt_lost_rental(db, vast, run, offer, label, exc):
+                    return
+                if run.status not in ACTIVE_PHASES:
+                    return  # could not look, so the run was stopped rather than risk a second machine
             if exc.code in ("offer_gone", "unavailable"):
                 continue
             await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
             await _destroy_by_label(vast, run.id)
             return
-        await _record_rental(db, vast, run, offer, vast_id)
+        await _record_rental(db, vast, run, offer, vast_id, label)
         return
 
     await fail(db, vast, run, "no_gpu_available", "; ".join(tried))
     await _destroy_by_label(vast, run.id)
 
 
-async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int) -> None:
+async def _adopt_lost_rental(db: Session, vast: VastClient, run: Run, offer: Offer, label: str,
+                             exc: VastError) -> bool:
+    """After a create whose reply was lost: if Vast has machines under this run's label, keep one (record it
+    as this run's machine) and destroy the others. True when a machine was adopted. When Vast cannot even be
+    asked, the run fails (and the sweep removes whatever was rented) instead of renting another machine."""
+    try:
+        found = [i for i in await vast.list_instances() if label_is_for_run(i.label, run.id)]
+    except VastError as list_exc:
+        await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"),
+                   f"renting answered {exc.code} ({exc.detail}); checking for the machine failed: {list_exc}")
+        return False
+    if not found:
+        return False
+    keep, *extras = sorted(found, key=lambda i: i.id)
+    for extra in extras:
+        try:
+            await vast.destroy_instance(extra.id)
+        except Exception as destroy_exc:  # noqa: BLE001 - the orphan sweep retries machines nobody owns
+            log.warning("could not destroy extra instance %s of run %s: %s", extra.id, run.id, destroy_exc)
+    log.warning("run %s: renting answered %s, but Vast has instance %s under its label; adopting it",
+                run.id, exc.code, keep.id)
+    await _record_rental(db, vast, run, offer, keep.id, label, dph_usd=max(offer.dph_usd, keep.dph_usd))
+    return True
+
+
+async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int, label: str,
+                         *, dph_usd: float | None = None) -> None:
     now = _now()
-    db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label_for(run.id), status="running",
-                    dph_usd=offer.dph_usd, created_at=now))
-    run.gpu_name, run.dph_usd = offer.gpu_name, offer.dph_usd
+    dph = dph_usd if dph_usd is not None else offer.dph_usd
+    db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label, status="running",
+                    dph_usd=dph, created_at=now))
+    run.gpu_name, run.dph_usd = offer.gpu_name, dph
     run.started_at, run.last_heartbeat_at = now, now
+    model = get_model(run.model_id)
+    transfer = round(transfer_usd(offer, model), 6) if model is not None else 0.0
+    if transfer > 0:  # billed by Vast as the machine downloads and uploads: count it from the start
+        db.merge(RunCharge(run_id=run.id, transfer_usd=transfer))
+        run.spent_usd = transfer
     db.commit()
     moved = db.execute(
         update(Run).where(Run.id == run.id, Run.status == "provisioning").values(status="booting")
@@ -330,10 +400,18 @@ async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, 
 # --- watchdog and orphan sweep ---------------------------------------------------------------------
 
 
-async def watchdog(db: Session, vast: VastClient, now: datetime | None = None) -> None:
+async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = None) -> None:
     """Every minute: refresh spend, enforce the cap, catch silent or dead machines, finish cancels, and
-    shut down machines still held by runs that already ended."""
+    shut down machines still held by runs that already ended.
+
+    Without a Vast client the runs are still stopped (cap, timeouts, cancels); their machines cannot be
+    destroyed, so teardown logs them loudly and every tick tries again."""
     now = now or _now()
+    # Queued too long: the job was lost or crashed before renting. Nothing was rented, so nothing was
+    # charged (spent stays 0), and failing it frees its cap from the person's monthly budget.
+    for run in db.scalars(select(Run).where(Run.status == "queued")).all():
+        if now - aware(run.created_at) > QUEUED_TIMEOUT:
+            finalize(db, run, "failed", "unknown", "the worker never started this run", at=now)
     for run in db.scalars(select(Run).where(Run.status.in_(ACTIVE_PHASES - {"queued"}))).all():
         try:
             await _watch_one(db, vast, run, now)
@@ -341,13 +419,14 @@ async def watchdog(db: Session, vast: VastClient, now: datetime | None = None) -
             log.exception("watchdog failed for run %s", run.id)
 
     held = select(Instance.run_id).join(Run, Run.id == Instance.run_id).where(
-        Instance.status.in_(("creating", "running")), Run.status.in_(FINAL_PHASES)
+        Instance.status.in_(LIVE_INSTANCE if vast is None else ("creating", "running")),
+        Run.status.in_(FINAL_PHASES),
     )
     for run_id in set(db.scalars(held).all()):
         await teardown(db, vast, run_id)
 
 
-async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> None:
+async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: datetime) -> None:
     last_sign = aware(run.last_heartbeat_at) or aware(run.started_at) or aware(run.created_at)
     if run.status == "provisioning":
         if now - last_sign > PROVISION_TIMEOUT:  # the worker died while renting
@@ -364,7 +443,7 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
         await teardown(db, vast, run.id)
         return
 
-    spent = spend_at(run, now)
+    spent = spend_at(run, now, fixed_usd(db, run.id))
     if spent >= run.cost_cap_usd:
         finalize(db, run, "failed", "over_run_cap", f"spent ${spent:.2f} of ${run.cost_cap_usd:.2f}", at=now)
         await teardown(db, vast, run.id)
@@ -374,6 +453,8 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
 
     for inst in db.scalars(select(Instance).where(Instance.run_id == run.id,
                                                   Instance.status.in_(("creating", "running")))).all():
+        if vast is None:
+            break  # cannot ask Vast: rely on the heartbeat timeout instead
         try:
             info = await vast.show_instance(inst.vast_id)
         except VastError:
@@ -391,9 +472,15 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
         await teardown(db, vast, run.id)
 
 
-async def orphan_sweep(db: Session, vast: VastClient) -> None:
-    """Every 5 minutes: destroy `tuneflow-*` machines that no active run owns, fail active runs that
-    lost theirs, and retry destroys that failed earlier."""
+async def orphan_sweep(db: Session, vast: VastClient | None, *, install_id: str) -> None:
+    """Every 5 minutes: destroy this install's `tuneflow-<install id>-*` machines that no active run owns,
+    fail active runs that lost theirs, and retry destroys that failed earlier. Machines of other installs
+    on the same Vast.ai account are never touched."""
+    if vast is None:
+        if gpu_still_rented(db):
+            log.error("GPU STILL RENTED: the orphan sweep cannot run because Vast.ai is not connected. Save "
+                      "the Vast.ai key in Settings.")
+        return
     for inst in db.scalars(select(Instance).where(Instance.status == "destroy_failed")).all():
         try:
             await vast.destroy_instance(inst.vast_id)
@@ -408,10 +495,11 @@ async def orphan_sweep(db: Session, vast: VastClient) -> None:
     except VastError as exc:
         log.warning("orphan sweep could not list instances: %s", exc)
         return
+    live_ids = {info.id for info in live}
     for info in live:
-        if not info.label.startswith(LABEL_PREFIX):
+        run_id = run_id_in_label(db, info.label, install_id)
+        if run_id is None:
             continue  # not ours
-        run_id = info.label[len(LABEL_PREFIX):]
         run = db.get(Run, run_id)
         if run is not None and run.status == "provisioning":
             continue  # start_run may be between renting and recording it
@@ -432,8 +520,16 @@ async def orphan_sweep(db: Session, vast: VastClient) -> None:
         if row is not None:
             row.status, row.destroyed_at = "destroyed", _now()
             db.commit()
-        if run is not None and run.status in ACTIVE_PHASES:
+        # A stray copy (e.g. from a lost create reply) is not a lost GPU: fail the run only when none of
+        # the machines it recorded is still alive.
+        if run is not None and run.status in ACTIVE_PHASES and not _owns_live_instance(db, run.id, live_ids):
             await fail(db, vast, run, "gpu_lost", f"instance {info.id} was not the one this run recorded")
+
+
+def _owns_live_instance(db: Session, run_id: str, live_ids: set[int]) -> bool:
+    recorded = db.scalars(select(Instance.vast_id).where(Instance.run_id == run_id,
+                                                         Instance.status.in_(("creating", "running")))).all()
+    return any(vast_id in live_ids for vast_id in recorded)
 
 
 # --- runner callbacks ------------------------------------------------------------------------------

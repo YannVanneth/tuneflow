@@ -31,6 +31,8 @@ class Offer:
     cuda: float
     disk_gb: float
     dlperf: float | None = None  # Vast's deep-learning performance score (higher is faster)
+    inet_up_cost_per_gb: float = 0.0  # some hosts bill internet traffic per GB, on top of dph
+    inet_down_cost_per_gb: float = 0.0
 
 
 InstanceState = Literal["loading", "running", "exited", "unknown"]

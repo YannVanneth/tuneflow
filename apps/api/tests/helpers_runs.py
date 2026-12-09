@@ -91,3 +91,9 @@ def make_booted_run(db, user, dataset, vast, *, run_id: str = "run_test", dph: f
                     dph_usd=dph, created_at=started_at))
     db.commit()
     return run, iid
+
+
+def connect_hf(client) -> None:
+    """Save a Hugging Face token, so runs can save their result there (signed in as admin)."""
+    r = client.put("/api/settings/huggingface", json={"fallback_token": "hf_test_token"})
+    assert r.status_code == 200, r.text

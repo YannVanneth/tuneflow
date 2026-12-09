@@ -1,6 +1,8 @@
 """Per-install secrets generated on first boot and stored in the data volume."""
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -21,6 +23,13 @@ class InstanceKeys:
     @property
     def fernet(self) -> Fernet:
         return Fernet(self.fernet_key.encode())
+
+
+def install_id(hmac_key: str) -> str:
+    """A short id for this install (8 hex), derived from its secret key: stable across restarts, different
+    for every install, and revealing nothing about the key. It goes into the label of every machine this
+    install rents, so two installs sharing one Vast.ai account never touch each other's machines."""
+    return hmac.new(hmac_key.encode(), b"install", hashlib.sha256).hexdigest()[:8]
 
 
 def load_or_create_instance_keys(data_dir: Path) -> InstanceKeys:

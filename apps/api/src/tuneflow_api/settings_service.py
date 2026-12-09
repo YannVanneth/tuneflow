@@ -43,6 +43,8 @@ class Group:
     # Group counts as "configured" when every required field is set.
     optional_group: bool = False
     extra: dict = field(default_factory=dict)
+    # Fields that must also be set for the group to count as configured, beyond the required ones.
+    configured_when: tuple[str, ...] = ()
 
 
 GROUPS: dict[str, Group] = {
@@ -87,6 +89,8 @@ GROUPS: dict[str, Group] = {
                 Field("fallback_token", secret=True),
             ),
             optional_group=True,
+            # Runs save with the token; with no field required, the group would always look set up.
+            configured_when=("fallback_token",),
         ),
         Group(
             "defaults",
@@ -228,7 +232,9 @@ class SettingsService:
         self.db.commit()
 
     def is_configured(self, name: str) -> bool:
-        return all(self.get(f"{name}.{f.name}") not in (None, "") for f in self._group(name).fields if f.required)
+        group = self._group(name)
+        needed = [f.name for f in group.fields if f.required] + list(group.configured_when)
+        return all(self.get(f"{name}.{n}") not in (None, "") for n in needed)
 
     def status(self) -> dict[str, bool]:
         return {name: self.is_configured(name) for name in GROUPS}

@@ -210,6 +210,8 @@ def _offer(x: Any) -> Offer | None:
             cuda=_num(x.get("cuda_max_good")),
             disk_gb=_num(x.get("disk_space")),
             dlperf=_num(x["dlperf"]) if x.get("dlperf") is not None else None,
+            inet_up_cost_per_gb=max(0.0, _num(x.get("inet_up_cost"))),
+            inet_down_cost_per_gb=max(0.0, _num(x.get("inet_down_cost"))),
         )
     except (TypeError, ValueError):
         return None

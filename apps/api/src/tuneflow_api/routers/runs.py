@@ -13,11 +13,12 @@ from sqlalchemy import select, update
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.core import config
 from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.hf_repos import RepoRefused, claim_repo
 from tuneflow_api.models import Dataset, Run, RunEvent, User
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.lifecycle import available_budget_usd, finalize
 from tuneflow_api.runs.schemas import ACTIVE_PHASES, NewRun, RunDetail, RunEventOut, RunSummary
-from tuneflow_api.runs.views import event_out, run_detail, run_summary
+from tuneflow_api.runs.views import event_out, run_detail, run_summary, visible_to
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -25,6 +26,8 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 Enqueue = Callable[[str, str], Awaitable[None]]
 NOT_FOUND = "We couldn't find that training."
 WORKER_DOWN = "The app's background worker isn't reachable right now. Wait a minute and try again."
+NO_DESTINATION = "Choose where to save your trained AI before starting."
+HF_NOT_SET_UP = "Saving to Hugging Face is not set up yet. Ask your admin to connect it in Settings."
 
 
 def get_enqueue(request: Request) -> Enqueue:
@@ -70,9 +73,13 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
         raise HTTPException(400, "We couldn't find that training file. Upload it again and try once more.")
     if get_model(body.model_id) is None:
         raise HTTPException(400, "That model isn't available. Pick one of the offered models.")
-    if body.hf_repo and not settings.get("huggingface.fallback_token"):
-        raise HTTPException(400, "Saving to Hugging Face needs a Hugging Face token. "
-                                 "Ask your admin to add it in Settings.")
+    # A run that saves nowhere is paid for and then thrown away with the machine. (Demo mode rents and
+    # charges nothing, so a demo may run without a destination.)
+    if not body.hf_repo and not config.DEMO_GPU:
+        raise HTTPException(400, NO_DESTINATION)
+    hf_token = settings.get("huggingface.fallback_token")
+    if body.hf_repo and not hf_token:
+        raise HTTPException(400, HF_NOT_SET_UP)
     team_cap = float(settings.get("defaults.run_max_spend_usd"))
     if body.max_spend_usd > team_cap + 1e-9:
         raise HTTPException(400, f"The spending limit can be at most {money(team_cap)} for one training. "
@@ -83,9 +90,16 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
                                  f"{money(available)} of your monthly budget is free. Lower the spending limit "
                                  "or ask your admin to raise your budget.")
 
+    if body.hf_repo and not config.DEMO_GPU:  # a demo uploads nothing
+        # The team token reaches many repositories: never let one person overwrite someone else's.
+        try:
+            await claim_repo(db, user, body.hf_repo.strip(), hf_token)
+        except RepoRefused as exc:
+            raise HTTPException(400, str(exc)) from None
+
     run = Run(id="run_" + secrets.token_hex(8), user_id=user.id, name=body.name.strip() or "Training",
               dataset_id=dataset.id, model_id=body.model_id, effort=body.effort, status="queued",
-              cost_cap_usd=body.max_spend_usd, hf_repo=body.hf_repo or None)
+              cost_cap_usd=body.max_spend_usd, hf_repo=(body.hf_repo or "").strip() or None)
     db.add(run)
     db.commit()
     try:
@@ -155,8 +169,17 @@ def list_events(
     limit: Annotated[int, Query(ge=1, le=200)] = 200,
 ):
     run = get_visible_run(db, user, run_id)
-    rows = db.scalars(
-        select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.seq > after, RunEvent.kind != "heartbeat")
-        .order_by(RunEvent.seq).limit(limit)
-    )
-    return [event_out(r, is_admin=user.role == "admin") for r in rows]
+    is_admin = user.role == "admin"
+    # Some events are hidden from members, so read on until the page is full: a page that came back empty
+    # only because its events were hidden would stop the run page's `after=` polling for good.
+    out: list[RunEventOut] = []
+    while len(out) < limit:
+        rows = db.scalars(
+            select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.seq > after, RunEvent.kind != "heartbeat")
+            .order_by(RunEvent.seq).limit(limit)
+        ).all()
+        if not rows:
+            break
+        out += [event_out(r, is_admin=is_admin) for r in rows if visible_to(r, is_admin=is_admin)]
+        after = rows[-1].seq
+    return out[:limit]

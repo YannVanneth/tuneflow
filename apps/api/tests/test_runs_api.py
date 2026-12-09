@@ -1,11 +1,14 @@
 import json
 from datetime import UTC, datetime
 
+import httpx
 import pytest
+import respx
 
 from tests.helpers_runs import (
     add_member,
     chat_line,
+    connect_hf,
     connect_vast,
     login,
     login_admin,
@@ -24,13 +27,16 @@ def enqueued(app):
         jobs.append((function, run_id))
 
     app.dependency_overrides[get_enqueue] = lambda: fake_enqueue
-    yield jobs
+    # Hugging Face: every repository name is still free (hf_repos.py checks it before a run is accepted).
+    with respx.mock(assert_all_called=False) as hf:
+        hf.get(url__startswith="https://huggingface.co/api/models/").mock(return_value=httpx.Response(404))
+        yield jobs
     app.dependency_overrides.clear()
 
 
 def new_run(client, dataset_id: str, **kw):
     body = {"name": "Support bot", "dataset_id": dataset_id, "model_id": "llama-3.2-3b", "effort": "quick",
-            "max_spend_usd": 2.0}
+            "max_spend_usd": 2.0, "hf_repo": "team/bot"}
     body.update(kw)
     return client.post("/api/runs", json=body)
 
@@ -44,6 +50,7 @@ def dataset(client) -> str:
 def test_create_run_queues_and_enqueues(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     r = new_run(client, dataset(client))
     assert r.status_code == 201, r.text
     body = r.json()
@@ -65,6 +72,7 @@ def test_start_run_rejected_when_vast_not_connected(client, enqueued):
 def test_start_run_rejected_over_monthly_budget(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     add_member(client, budget=1.5)
     login(client, "m@example.com")
     r = new_run(client, dataset(client), max_spend_usd=2.0)
@@ -76,6 +84,7 @@ def test_start_run_rejected_over_monthly_budget(client, enqueued):
 def test_budget_counts_other_active_runs(client, enqueued, app):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     add_member(client, budget=5.0)
     login(client, "m@example.com")
     ds = dataset(client)
@@ -87,6 +96,7 @@ def test_budget_counts_other_active_runs(client, enqueued, app):
 def test_start_run_rejected_over_team_cap(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     r = new_run(client, dataset(client), max_spend_usd=6.0)  # team default is $5
     assert r.status_code == 400 and "$5.00" in r.json()["detail"]
 
@@ -94,6 +104,7 @@ def test_start_run_rejected_over_team_cap(client, enqueued):
 def test_start_run_rejects_unknown_model_or_dataset(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     assert new_run(client, dataset(client), model_id="gpt-17").status_code == 400
     assert new_run(client, "ds_nope").status_code == 400
 
@@ -108,6 +119,7 @@ def test_hf_repo_needs_a_token(client, enqueued):
 def test_member_cannot_see_others_runs(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     add_member(client, "a@example.com")
     add_member(client, "b@example.com")
     login(client, "a@example.com")
@@ -127,6 +139,7 @@ def test_member_cannot_see_others_runs(client, enqueued):
 def test_runs_list_newest_first(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     ds = dataset(client)
     first = new_run(client, ds, name="first", max_spend_usd=1).json()["id"]
     second = new_run(client, ds, name="second", max_spend_usd=1).json()["id"]
@@ -136,6 +149,7 @@ def test_runs_list_newest_first(client, enqueued):
 def test_failure_detail_admin_only(client, enqueued, app):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     add_member(client)
     login(client, "m@example.com")
     run_id = new_run(client, dataset(client)).json()["id"]
@@ -156,6 +170,7 @@ def test_failure_detail_admin_only(client, enqueued, app):
 def test_cancel_queued_run_is_immediate(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     run_id = new_run(client, dataset(client)).json()["id"]
     r = client.post(f"/api/runs/{run_id}/cancel")
     assert r.status_code == 200
@@ -166,6 +181,7 @@ def test_cancel_queued_run_is_immediate(client, enqueued):
 def test_cancel_running_run_asks_the_worker(client, enqueued, app):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     run_id = new_run(client, dataset(client)).json()["id"]
     db = app.state.session_factory()
     db.get(Run, run_id).status = "training"
@@ -179,6 +195,7 @@ def test_cancel_running_run_asks_the_worker(client, enqueued, app):
 def test_events_and_detail_show_progress(client, enqueued, app):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     run_id = new_run(client, dataset(client)).json()["id"]
     db = app.state.session_factory()
     now = datetime.now(UTC)
@@ -210,6 +227,7 @@ def test_events_after_minus_one_returns_from_seq_zero(client, enqueued, app):
     """The run page starts polling with after=-1 because runner seq starts at 0."""
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     run_id = new_run(client, dataset(client)).json()["id"]
     db = app.state.session_factory()
     db.add(RunEvent(run_id=run_id, seq=0, kind="status", ts=datetime.now(UTC), data_json='{"status": "starting"}'))
@@ -225,6 +243,7 @@ def test_limits_tell_members_the_team_limit_and_their_free_budget(client, enqueu
     assert client.get("/api/runs/limits").status_code == 401
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     assert client.put("/api/settings/defaults", json={"run_max_spend_usd": 3.5}).status_code == 200
     add_member(client, budget=10.0)
     login(client, "m@example.com")
@@ -240,6 +259,7 @@ def test_failure_event_detail_admin_only(client, enqueued, app):
     """The technical log must not show members the failure detail that GET /api/runs/{id} hides from them."""
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     add_member(client)
     login(client, "m@example.com")
     run_id = new_run(client, dataset(client)).json()["id"]

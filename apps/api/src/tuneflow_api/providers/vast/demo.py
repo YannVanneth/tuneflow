@@ -64,7 +64,8 @@ class DemoVast:
         iid = next(self._ids)
         self.instances[iid] = InstanceInfo(iid, label, "running", offer.dph_usd)
         if self._simulate is not None and label.startswith(LABEL_PREFIX):
-            task = asyncio.create_task(self._simulate(label[len(LABEL_PREFIX):], dict(env)))
+            # "tuneflow-<install id>-<run id>"; run ids have no "-".
+            task = asyncio.create_task(self._simulate(label.rsplit("-", 1)[-1], dict(env)))
             self.simulations[iid] = task
             task.add_done_callback(lambda _t, iid=iid: self.simulations.pop(iid, None))
         return iid

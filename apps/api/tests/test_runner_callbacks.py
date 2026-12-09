@@ -3,10 +3,12 @@
 import asyncio
 from datetime import UTC, datetime
 
+import httpx
 import pytest
+import respx
 
 from tests.fakes.vast import FakeVast, make_offer
-from tests.helpers_runs import chat_line, connect_vast, setup_admin, upload
+from tests.helpers_runs import chat_line, connect_hf, connect_vast, setup_admin, upload
 from tuneflow_api.models import Instance, Run
 from tuneflow_api.routers.runs import get_enqueue
 from tuneflow_api.runs import lifecycle
@@ -21,7 +23,10 @@ def enqueued(app):
         jobs.append((function, run_id))
 
     app.dependency_overrides[get_enqueue] = lambda: fake_enqueue
-    yield jobs
+    # Hugging Face: every repository name is still free (hf_repos.py checks it before a run is accepted).
+    with respx.mock(assert_all_called=False) as hf:
+        hf.get(url__startswith="https://huggingface.co/api/models/").mock(return_value=httpx.Response(404))
+        yield jobs
     app.dependency_overrides.clear()
 
 
@@ -29,9 +34,10 @@ def enqueued(app):
 def queued_run(client, enqueued):
     setup_admin(client)
     connect_vast(client)
+    connect_hf(client)
     ds = upload(client, chat_line() + "\n").json()["id"]
     r = client.post("/api/runs", json={"name": "Bot", "dataset_id": ds, "model_id": "llama-3.2-3b",
-                                       "max_spend_usd": 2.0})
+                                       "max_spend_usd": 2.0, "hf_repo": "team/bot"})
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -59,7 +65,7 @@ def boot(app, run_id):
     db = app.state.session_factory()
     vast = FakeVast(offers=[make_offer(1)])
     asyncio.run(lifecycle.start_run(db, vast, run_id, public_url="https://tf.example.com", image="img",
-                                    hmac_key=app.state.keys.hmac_key, team_cap_usd=5.0))
+                                    hmac_key=app.state.keys.hmac_key, team_cap_usd=5.0, hf_token="hf_test_token"))
     db.close()
     return vast
 

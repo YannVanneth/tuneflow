@@ -50,7 +50,7 @@ class Dataset(Base):
     path: Mapped[str] = mapped_column(String(500))  # under <data dir>/datasets/
     format: Mapped[str] = mapped_column(String(20))  # chat | instruction | preference | text
     n_examples: Mapped[int] = mapped_column(Integer)
-    n_tokens: Mapped[int] = mapped_column(Integer)  # rough estimate (chars / 4)
+    n_tokens: Mapped[int] = mapped_column(Integer)  # rough estimate (estimator.count_tokens)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -90,11 +90,30 @@ class Instance(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     vast_id: Mapped[int] = mapped_column(Integer, unique=True)
     offer_id: Mapped[int] = mapped_column(Integer)
-    label: Mapped[str] = mapped_column(String(100))  # "tuneflow-<run id>", used by the orphan sweep
+    label: Mapped[str] = mapped_column(String(100))  # "tuneflow-<install id>-<run id>", used by the orphan sweep
     status: Mapped[str] = mapped_column(String(20), default="creating")  # creating|running|destroyed|destroy_failed
     dph_usd: Mapped[float] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     destroyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RunCharge(Base):
+    """One-off charges of a run, known when its machine is rented: Vast's per-GB internet charges for the
+    downloads and uploads (estimated, on the safe side). Counted in the run's spend from the start. A table
+    of its own because columns can't be added to `runs` before Alembic arrives (issue #7)."""
+
+    __tablename__ = "run_charges"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    transfer_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class HfRepo(Base):
+    """A Hugging Face repository this app claimed for one person (hf_repos.py): only they may save to it."""
+
+    __tablename__ = "hf_repos"
+    repo_id: Mapped[str] = mapped_column(String(200), primary_key=True)  # "owner/name", lower case
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class RunEvent(Base):
