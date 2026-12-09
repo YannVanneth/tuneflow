@@ -84,8 +84,10 @@ services:
         condition: service_healthy
 
   llama:
-    image: ghcr.io/ggml-org/llama.cpp:server
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:e8da32ac2b1806db0afa27c50874d474cd8576437e452da17173991540b4dd41
     restart: unless-stopped
+    # The models folder does not exist on a fresh install; llama-server refuses to start without it.
+    entrypoint: ["sh", "-c", "mkdir -p /data/playground && exec /app/llama-server \"$$@\"", "--"]
     command: ["--host", "0.0.0.0", "--port", "8080", "--models-dir", "/data/playground", "--models-max", "1"]
     volumes:
       - tfdata:/data
