@@ -50,7 +50,7 @@ test("pick a goal, see the canvas, see the price, start, land on the run page", 
 
   await expect(page).toHaveURL(new RegExp(`/projects/${WORKFLOW.id}$`));
   expect(created).toEqual({ name: "Support helper", template_id: "support_bot" });
-  await expect(page.getByTestId("workflow-editor-stub")).toContainText("Your training data");
+  await expect(page.getByRole("group", { name: "Project canvas" })).toContainText("Your training data");
   const bar = page.getByTestId("cost-bar");
   await expect(bar).toContainText("Estimated cost: $0.80 · about 45 min · Your remaining budget: $18.20");
   await bar.getByRole("button", { name: "Show details" }).click();
@@ -84,6 +84,10 @@ test("problems keep Start off and a failed check offers a retry", async ({ page 
   const bar = page.getByTestId("cost-bar");
   await expect(bar.getByRole("button", { name: "Fix 3 things before starting" })).toBeVisible();
   await expect(bar.getByRole("button", { name: /Start training/ })).toBeDisabled();
+  // "Fix 3 things" opens the step with the first problem.
+  await bar.getByRole("button", { name: "Fix 3 things before starting" }).click();
+  const settings = page.getByRole("region", { name: "Step settings" });
+  await expect(settings.getByRole("heading", { level: 2 })).toHaveText("Your training data");
 
   answer = () => ({ status: 500 });
   await page.getByLabel("Project name").fill("Still editable");
