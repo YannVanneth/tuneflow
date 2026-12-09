@@ -138,3 +138,38 @@ def test_nothing_to_upload_is_unknown_error(tmp_path):
     with pytest.raises(RunnerError) as exc:
         upload_mod.upload(ctx)
     assert exc.value.code == "unknown"
+
+
+def test_adapter_and_compare_uploaded_alongside_merged_model(tmp_path):
+    """Regression (smoke test): the merged model replaced the adapter, and compare.json was
+    never uploaded, so the output folder lacked both."""
+    dest = tmp_path / "dest"
+    ctx = make_ctx(tmp_path, [{"type": "local", "path": str(dest)}])
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text("{}")
+    ctx.adapter_dir = adapter
+    compare = tmp_path / "compare"
+    compare.mkdir()
+    (compare / "compare.json").write_text("[]")
+    ctx.compare_file = compare / "compare.json"
+
+    upload_mod.upload(ctx)
+
+    assert (dest / RUN_ID / "adapter" / "adapter_config.json").exists()
+    assert (dest / RUN_ID / "merged" / "model.safetensors").exists()
+    assert (dest / RUN_ID / "compare.json").exists()
+    kinds = [a[1] for a in ctx.reporter.artifacts()]
+    assert kinds == ["merged", "adapter", "gguf", "modelfile", "compare"]
+
+
+def test_full_finetune_model_uploaded_once(tmp_path):
+    """A full fine-tune's merged_dir is its adapter_dir: upload that folder only once."""
+    dest = tmp_path / "dest"
+    ctx = make_ctx(tmp_path, [{"type": "local", "path": str(dest)}])
+    data = ctx.spec.model_dump(mode="json")
+    data["method"]["type"] = "full"
+    ctx.spec = type(ctx.spec).model_validate(data)
+    ctx.adapter_dir = ctx.merged_dir
+    upload_mod.upload(ctx)
+    assert [a[1] for a in ctx.reporter.artifacts()] == ["merged", "gguf", "modelfile"]

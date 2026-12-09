@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tuneflow_runner.interfaces import RunContext, RunnerError
@@ -19,6 +23,17 @@ def llama_cpp_dir() -> Path:
     return Path(os.environ.get("TUNEFLOW_LLAMA_CPP_DIR") or DEFAULT_LLAMA_CPP_DIR)
 
 
+def convert_python(llama: Path) -> str:
+    """The Python that runs convert_hf_to_gguf.py.
+
+    llama.cpp pins its own transformers and torch, which clash with the runner's, so the image
+    installs its convert requirements into `<llama.cpp>/venv`. Without that venv (local dev),
+    the runner's own interpreter is used.
+    """
+    venv_python = llama / "venv" / "bin" / "python"
+    return str(venv_python) if venv_python.exists() else sys.executable
+
+
 def _run(cmd: list[str]) -> None:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -26,8 +41,40 @@ def _run(cmd: list[str]) -> None:
         raise RunnerError("unknown", f"could not start {Path(cmd[0]).name}: {exc}") from exc
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip()[-STDERR_TAIL_CHARS:]
-        name = Path(cmd[1] if cmd[0] == sys.executable else cmd[0]).name
+        script = len(cmd) > 1 and cmd[1].endswith(".py")
+        name = Path(cmd[1] if script else cmd[0]).name
         raise RunnerError("unknown", f"{name} exited with {proc.returncode}: {tail}")
+
+
+@contextmanager
+def convert_source(merged_dir: Path, scratch: Path) -> Iterator[Path]:
+    """The folder convert_hf_to_gguf.py should read: merged_dir, or a patched stand-in.
+
+    transformers 5 saves `extra_special_tokens` as a list; the transformers 4.x that llama.cpp
+    pins expects a dict and fails to load the tokenizer. Then the convert script reads a
+    temporary folder of links to merged_dir's files with that list moved into
+    `additional_special_tokens`. merged_dir itself (which is uploaded) is left as saved.
+    """
+    config_path = merged_dir / "tokenizer_config.json"
+    config = json.loads(config_path.read_text("utf-8")) if config_path.exists() else {}
+    extra = config.get("extra_special_tokens")
+    if not isinstance(extra, list):
+        yield merged_dir
+        return
+
+    config.pop("extra_special_tokens")
+    additional = list(config.get("additional_special_tokens") or [])
+    config["additional_special_tokens"] = additional + [t for t in extra if t not in additional]
+    shutil.rmtree(scratch, ignore_errors=True)
+    scratch.mkdir(parents=True)
+    try:
+        for item in merged_dir.iterdir():
+            if item.name != config_path.name:
+                (scratch / item.name).symlink_to(item.resolve())
+        (scratch / config_path.name).write_text(json.dumps(config, indent=2), "utf-8")
+        yield scratch
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def export_gguf(ctx: RunContext) -> None:
@@ -44,17 +91,18 @@ def export_gguf(ctx: RunContext) -> None:
     f16 = out / "model-f16.gguf"
 
     ctx.reporter.log("Converting the model to GGUF (f16)")
-    _run(
-        [
-            sys.executable,
-            str(llama / "convert_hf_to_gguf.py"),
-            str(ctx.merged_dir),
-            "--outtype",
-            "f16",
-            "--outfile",
-            str(f16),
-        ]
-    )
+    with convert_source(ctx.merged_dir, out / "convert-src") as source:
+        _run(
+            [
+                convert_python(llama),
+                str(llama / "convert_hf_to_gguf.py"),
+                str(source),
+                "--outtype",
+                "f16",
+                "--outfile",
+                str(f16),
+            ]
+        )
 
     files: list[Path] = []
     for quant in quants:

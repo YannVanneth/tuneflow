@@ -1,8 +1,8 @@
 """Run the stages of one job in order over a shared RunContext.
 
-STAGES starts as no-op placeholders, one per stage name in `interfaces.STAGES`; the real
-stage functions are wired in with `register_stage(name, fn)`. A stage whose JobSpec switch
-is off is skipped. The first failing stage ends the run with one `failure` event and the
+STAGES holds the real stage functions, one per stage name in `interfaces.STAGES` and in that
+order; tests swap one in with `register_stage(name, fn)` (or use the no-op `_placeholder`).
+A stage whose JobSpec switch is off is skipped. The first failing stage ends the run with one `failure` event and the
 `failed` status, and `run_pipeline` returns the process exit code.
 """
 
@@ -15,15 +15,32 @@ from tuneflow_runner.failures import classify, exit_code
 from tuneflow_runner.interfaces import STAGES as STAGE_NAMES
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
+from tuneflow_runner.stages.compare import compare
+from tuneflow_runner.stages.evaluate import evaluate
+from tuneflow_runner.stages.export_gguf import export_gguf
+from tuneflow_runner.stages.merge import merge
+from tuneflow_runner.stages.prepare_data import prepare_data
+from tuneflow_runner.stages.train import load_and_train
+from tuneflow_runner.stages.upload import upload
 
 StageFn = Callable[[RunContext], None]
 
 
 def _placeholder(ctx: RunContext) -> None:
-    """Stands in for a stage that has not been registered yet."""
+    """A no-op stage, for tests that run the pipeline without the real work."""
 
 
-STAGES: list[tuple[str, StageFn]] = [(name, _placeholder) for name in STAGE_NAMES]
+_REAL_STAGES: dict[str, StageFn] = {
+    "prepare_data": prepare_data,
+    "load_and_train": load_and_train,
+    "evaluate": evaluate,
+    "compare": compare,
+    "merge": merge,
+    "export_gguf": export_gguf,
+    "upload": upload,
+}
+
+STAGES: list[tuple[str, StageFn]] = [(name, _REAL_STAGES[name]) for name in STAGE_NAMES]
 
 
 def register_stage(name: str, fn: StageFn) -> None:
