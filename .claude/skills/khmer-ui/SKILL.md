@@ -44,7 +44,7 @@ Tailwind CSS v4 (`@import "tailwindcss"` + `@theme`, no tailwind.config), own ki
 ## Khmer motifs (restrained)
 - Logo: never the letter ក. Always use `<LogoMark/>` / `<Logo/>` from `components/logo.tsx` ("Romduol Flow": tile `bg-gradient-to-br from-brand-600 to-brand-950 shadow-lg shadow-brand-900/30`, white petals + workflow dots, coral `#ff8a6b` centre dot)
 - Romduol (រំដួល) flower SVG (`Romduol`, `RomduolSprig`, `RomduolCorner`) only on welcome, empty states, wizard finish, celebration moments.
-- Bilingual labels: English primary + Khmer sub-label `font-khmer text-[11px] text-neutral-500`; Khmer kicker above headings
+- Khmer sub-labels and kickers only in Khmer mode: always `<KmSub>` (renders nothing in English), e.g. `<KmSub className="text-[11px] text-neutral-500">`; never a raw `lang="km"` span. English mode shows no Khmer except the ខ្មែរ toggle
   on welcome screens (`font-khmer text-sm text-brand-600`). Use `t()` / `num()` from `lib/i18n` (Khmer numerals ០–៩ in km).
 
 ## Layout & motion

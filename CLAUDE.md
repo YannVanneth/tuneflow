@@ -29,7 +29,8 @@ then compare/chat with the result and save weights to Google Drive / Hugging Fac
 3. **Audience is non-technical.** Default UI text has no ML jargon (no "LoRA", "epochs", "learning rate" — those live
    under "Advanced settings"). Errors are plain, fixable sentences. Money is shown in dollars before anything spends it.
 4. **UI = Khmer vibe, light mode only.** Follow the `khmer-ui` skill (`.claude/skills/khmer-ui/SKILL.md`). No `dark:` classes.
-   Labels are English with a Khmer sub-label; the app toggles en/ខ្មែរ.
+   The app toggles en/ខ្មែរ. English mode shows no Khmer text (except the ខ្មែរ toggle itself); Khmer sub-labels
+   use `<KmSub>` (`components/kit.tsx`), which renders only in Khmer mode.
 5. **Product name is a placeholder.** Use `PRODUCT_NAME` (`apps/api/src/tuneflow_api/core/brand.py`, `apps/web/lib/brand.ts`)
    instead of hard-coding "TuneFlow" in UI copy.
 6. **Cost safety.** Any code that rents GPUs must guarantee teardown (finally + heartbeat timeout + orphan sweep) and
