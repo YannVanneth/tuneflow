@@ -1,0 +1,58 @@
+[project]
+name = "tuneflow-runner"
+version = "0.1.0"
+description = "TuneFlow GPU runner: executes one JobSpec (train, evaluate, compare, export, upload) and reports progress"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.8",
+    "httpx>=0.27",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+# Training on CPU or GPU with plain transformers/peft/trl. Unsloth and bitsandbytes are
+# installed only in the GPU image (docker/runner.Dockerfile): they need CUDA and pin torch.
+train = [
+    "torch>=2.4",
+    "transformers>=4.46",
+    "peft>=0.13",
+    "trl>=0.12",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+]
+upload = [
+    "huggingface_hub>=0.26",
+    "boto3>=1.35",
+]
+
+[project.scripts]
+tuneflow-runner = "tuneflow_runner.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "respx>=0.21", "moto[s3]>=5", "ruff>=0.6"]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+# Local development resolves torch from PyTorch's CPU index (small download, no CUDA).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow and not gpu'"
+markers = [
+    "slow: downloads a small real model and trains on CPU (run with -m slow)",
+    "gpu: needs a CUDA GPU (skipped elsewhere)",
+]
+
+[tool.ruff]
+line-length = 100

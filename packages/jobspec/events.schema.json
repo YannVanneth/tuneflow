@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tuneflow.dev/schemas/events.schema.json",
+  "title": "RunnerEvent",
+  "description": "One event the GPU runner sends to the control plane while a job runs.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StatusEvent"
+    },
+    {
+      "$ref": "#/$defs/LogEvent"
+    },
+    {
+      "$ref": "#/$defs/MetricEvent"
+    },
+    {
+      "$ref": "#/$defs/ArtifactEvent"
+    },
+    {
+      "$ref": "#/$defs/FailureEvent"
+    },
+    {
+      "$ref": "#/$defs/HeartbeatEvent"
+    }
+  ],
+  "$defs": {
+    "RunStatus": {
+      "enum": [
+        "starting",
+        "prepare_data",
+        "load_and_train",
+        "evaluate",
+        "compare",
+        "merge",
+        "export_gguf",
+        "upload",
+        "succeeded",
+        "failed"
+      ]
+    },
+    "FailureCode": {
+      "enum": [
+        "out_of_memory",
+        "model_access_denied",
+        "model_not_found",
+        "download_failed",
+        "bad_data",
+        "unsupported_config",
+        "upload_failed",
+        "cancelled",
+        "unknown"
+      ]
+    },
+    "ArtifactKind": {
+      "enum": [
+        "adapter",
+        "merged",
+        "gguf",
+        "compare",
+        "metrics",
+        "log",
+        "modelfile"
+      ]
+    },
+    "StatusEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The run moved to a new stage or finished.",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind",
+        "status"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "status"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "message": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "LogEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One line of technical log output (secrets already redacted).",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind",
+        "line"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "log"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "default": "info"
+        },
+        "line": {
+          "type": "string"
+        }
+      }
+    },
+    "MetricEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Training numbers at one step.",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind",
+        "step",
+        "values"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "metric"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "e.g. loss, eval_loss, lr, epoch, tokens_per_sec, progress (0..1)"
+        }
+      }
+    },
+    "ArtifactEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A file or folder the run produced or uploaded.",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind",
+        "artifact_kind",
+        "uri"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "artifact"
+        },
+        "artifact_kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "uri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        },
+        "meta": {
+          "type": "object",
+          "default": {}
+        }
+      }
+    },
+    "FailureEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The run failed.",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind",
+        "code",
+        "detail"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "failure"
+        },
+        "code": {
+          "$ref": "#/$defs/FailureCode"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Technical detail (redacted); the API turns the code into plain language."
+        }
+      }
+    },
+    "HeartbeatEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sent every 30 seconds while the runner is alive.",
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "kind"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per event within a run."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "heartbeat"
+        },
+        "gpu_util": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "gpu_mem_used_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "gpu_mem_total_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "run_id": "run_example_001",
+  "seq": 0,
+  "ts": "2026-12-10T08:00:00Z",
+  "kind": "status",
+  "status": "load_and_train",
+  "message": ""
+}

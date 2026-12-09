@@ -1,0 +1,8 @@
+{
+  "run_id": "run_example_001",
+  "seq": 4,
+  "ts": "2026-12-10T08:31:00Z",
+  "kind": "failure",
+  "code": "upload_failed",
+  "detail": "failed outputs: gdrive(1AbC): 403"
+}

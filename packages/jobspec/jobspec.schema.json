@@ -5,53 +5,124 @@
   "description": "Contract between the API and the GPU runner. Produced by Autopilot and the compiler; users never see it. Secrets are never inlined: they are passed as names of environment variables set on the GPU box.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["spec_version", "run_id", "engine", "model", "data", "method", "train", "post", "outputs", "callback"],
+  "required": [
+    "spec_version",
+    "run_id",
+    "engine",
+    "model",
+    "data",
+    "method",
+    "train",
+    "post",
+    "outputs",
+    "callback"
+  ],
   "properties": {
-    "spec_version": { "description": "Contract version.", "const": 1 },
-    "run_id": { "description": "Run this job belongs to.", "type": "string", "minLength": 1 },
-    "engine": { "description": "Training engine.", "enum": ["unsloth", "axolotl"] },
-    "model": { "$ref": "#/$defs/Model" },
-    "data": { "$ref": "#/$defs/Data" },
-    "method": { "$ref": "#/$defs/Method" },
-    "train": { "$ref": "#/$defs/Train" },
-    "post": { "$ref": "#/$defs/Post" },
+    "spec_version": {
+      "description": "Contract version.",
+      "const": 1
+    },
+    "run_id": {
+      "description": "Run this job belongs to.",
+      "type": "string",
+      "minLength": 1
+    },
+    "engine": {
+      "description": "Training engine.",
+      "enum": [
+        "unsloth",
+        "axolotl",
+        "trl"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/Model"
+    },
+    "data": {
+      "$ref": "#/$defs/Data"
+    },
+    "method": {
+      "$ref": "#/$defs/Method"
+    },
+    "train": {
+      "$ref": "#/$defs/Train"
+    },
+    "post": {
+      "$ref": "#/$defs/Post"
+    },
     "outputs": {
       "description": "Where to save the finished model.",
       "type": "array",
-      "items": { "$ref": "#/$defs/Output" }
+      "items": {
+        "$ref": "#/$defs/Output"
+      }
     },
     "checkpoint_target": {
       "description": "Storage URL for periodic checkpoints (interruptible GPUs), or null.",
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "default": null
     },
-    "callback": { "$ref": "#/$defs/Callback" }
+    "callback": {
+      "$ref": "#/$defs/Callback"
+    }
   },
   "$defs": {
     "Model": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["base", "load_in_4bit", "max_seq_len"],
+      "required": [
+        "base",
+        "load_in_4bit",
+        "max_seq_len"
+      ],
       "properties": {
-        "base": { "description": "Hugging Face model id of the base model.", "type": "string", "minLength": 1 },
+        "base": {
+          "description": "Hugging Face model id of the base model.",
+          "type": "string",
+          "minLength": 1
+        },
         "chat_template": {
           "description": "Chat template name; null uses the model's own template.",
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "default": null
         },
-        "load_in_4bit": { "type": "boolean" },
-        "max_seq_len": { "type": "integer", "minimum": 128, "maximum": 131072 }
+        "load_in_4bit": {
+          "type": "boolean"
+        },
+        "max_seq_len": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 131072
+        }
       }
     },
     "Data": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "format"],
+      "required": [
+        "url",
+        "format"
+      ],
       "properties": {
-        "url": { "description": "Signed URL to the prepared JSONL file.", "type": "string", "minLength": 1 },
+        "url": {
+          "description": "Signed URL to the prepared JSONL file.",
+          "type": "string",
+          "minLength": 1
+        },
         "format": {
           "description": "Row shape of the JSONL file.",
-          "enum": ["chat", "instruction", "preference", "text"]
+          "enum": [
+            "chat",
+            "instruction",
+            "preference",
+            "text"
+          ]
         },
         "eval_split": {
           "description": "Fraction of rows held out for evaluation.",
@@ -65,29 +136,76 @@
     "Lora": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["r", "alpha"],
+      "required": [
+        "r",
+        "alpha"
+      ],
       "properties": {
-        "r": { "type": "integer", "minimum": 1, "maximum": 1024 },
-        "alpha": { "type": "integer", "minimum": 1 },
-        "dropout": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+        "r": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "alpha": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dropout": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "target_modules": {
           "description": "Module names to adapt; [\"all-linear\"] adapts every linear layer.",
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
-          "default": ["all-linear"]
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [
+            "all-linear"
+          ]
         }
       }
     },
     "Method": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "objective"],
+      "required": [
+        "type",
+        "objective"
+      ],
       "properties": {
-        "type": { "enum": ["full", "lora", "qlora", "dora"] },
-        "objective": { "enum": ["sft", "dpo", "orpo", "kto", "simpo", "grpo", "cpt"] },
+        "type": {
+          "enum": [
+            "full",
+            "lora",
+            "qlora",
+            "dora"
+          ]
+        },
+        "objective": {
+          "enum": [
+            "sft",
+            "dpo",
+            "orpo",
+            "kto",
+            "simpo",
+            "grpo",
+            "cpt"
+          ]
+        },
         "lora": {
           "description": "Adapter settings; required unless type is full.",
-          "anyOf": [{ "$ref": "#/$defs/Lora" }, { "type": "null" }],
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lora"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null
         }
       }
@@ -95,22 +213,58 @@
     "Train": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["epochs", "lr", "batch_size", "grad_accum"],
+      "required": [
+        "epochs",
+        "lr",
+        "batch_size",
+        "grad_accum"
+      ],
       "properties": {
-        "epochs": { "type": "number", "exclusiveMinimum": 0 },
-        "lr": { "type": "number", "exclusiveMinimum": 0 },
-        "batch_size": { "type": "integer", "minimum": 1 },
-        "grad_accum": { "type": "integer", "minimum": 1 },
-        "packing": { "type": "boolean", "default": false },
+        "epochs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lr": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "batch_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "grad_accum": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "packing": {
+          "type": "boolean",
+          "default": false
+        },
         "scheduler": {
-          "enum": ["linear", "cosine", "constant", "constant_with_warmup"],
+          "enum": [
+            "linear",
+            "cosine",
+            "constant",
+            "constant_with_warmup"
+          ],
           "default": "linear"
         },
-        "warmup_ratio": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.03 },
-        "seed": { "type": "integer", "default": 42 },
+        "warmup_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.03
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42
+        },
         "save_every_steps": {
           "description": "Checkpoint interval in steps; null saves only at the end.",
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1,
           "default": null
         }
@@ -120,74 +274,193 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "eval": { "description": "Run evaluation after training.", "type": "boolean", "default": true },
+        "eval": {
+          "description": "Run evaluation after training.",
+          "type": "boolean",
+          "default": true
+        },
         "compare_questions_url": {
           "description": "Signed URL to held-out questions for the before/after comparison.",
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "default": null
         },
-        "merge": { "description": "Merge adapters into the base weights.", "type": "boolean", "default": true },
+        "merge": {
+          "description": "Merge adapters into the base weights.",
+          "type": "boolean",
+          "default": true
+        },
         "gguf": {
           "description": "GGUF quantization levels to export.",
           "type": "array",
-          "items": { "enum": ["q2_k", "q3_k_m", "q4_0", "q4_k_m", "q5_k_m", "q6_k", "q8_0", "f16"] },
-          "default": ["q4_k_m"]
+          "items": {
+            "enum": [
+              "q2_k",
+              "q3_k_m",
+              "q4_0",
+              "q4_k_m",
+              "q5_k_m",
+              "q6_k",
+              "q8_0",
+              "f16"
+            ]
+          },
+          "default": [
+            "q4_k_m"
+          ]
         }
       }
     },
     "HfHubOutput": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "repo_id", "token_env"],
+      "required": [
+        "type",
+        "repo_id",
+        "token_env"
+      ],
       "properties": {
-        "type": { "const": "hf_hub" },
-        "repo_id": { "type": "string", "minLength": 1 },
-        "private": { "type": "boolean", "default": true },
-        "token_env": { "description": "Env var holding a short-lived write token.", "type": "string", "minLength": 1 }
+        "type": {
+          "const": "hf_hub"
+        },
+        "repo_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "private": {
+          "type": "boolean",
+          "default": true
+        },
+        "token_env": {
+          "description": "Env var holding a short-lived write token.",
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "GdriveOutput": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "folder_id", "token_env"],
+      "required": [
+        "type",
+        "folder_id",
+        "token_env"
+      ],
       "properties": {
-        "type": { "const": "gdrive" },
-        "folder_id": { "type": "string", "minLength": 1 },
-        "token_env": { "description": "Env var holding a short-lived access token.", "type": "string", "minLength": 1 }
+        "type": {
+          "const": "gdrive"
+        },
+        "folder_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token_env": {
+          "description": "Env var holding a short-lived access token.",
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "S3Output": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "bucket", "access_key_env", "secret_key_env"],
+      "required": [
+        "type",
+        "bucket",
+        "access_key_env",
+        "secret_key_env"
+      ],
       "properties": {
-        "type": { "const": "s3" },
-        "bucket": { "type": "string", "minLength": 1 },
-        "prefix": { "type": "string", "default": "" },
+        "type": {
+          "const": "s3"
+        },
+        "bucket": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prefix": {
+          "type": "string",
+          "default": ""
+        },
         "endpoint_url": {
           "description": "S3-compatible endpoint (R2, B2); null for AWS.",
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "default": null
         },
-        "region": { "type": ["string", "null"], "default": null },
-        "access_key_env": { "type": "string", "minLength": 1 },
-        "secret_key_env": { "type": "string", "minLength": 1 }
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "access_key_env": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secret_key_env": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "Output": {
       "oneOf": [
-        { "$ref": "#/$defs/HfHubOutput" },
-        { "$ref": "#/$defs/GdriveOutput" },
-        { "$ref": "#/$defs/S3Output" }
+        {
+          "$ref": "#/$defs/HfHubOutput"
+        },
+        {
+          "$ref": "#/$defs/GdriveOutput"
+        },
+        {
+          "$ref": "#/$defs/S3Output"
+        },
+        {
+          "$ref": "#/$defs/LocalOutput"
+        }
       ]
     },
     "Callback": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "token_env"],
+      "required": [
+        "url",
+        "token_env"
+      ],
       "properties": {
-        "url": { "description": "Public API URL the runner reports progress to.", "type": "string", "minLength": 1 },
-        "token_env": { "description": "Env var holding the run's HMAC callback token.", "type": "string", "minLength": 1 }
+        "url": {
+          "description": "Public API URL the runner reports progress to.",
+          "type": "string",
+          "minLength": 1
+        },
+        "token_env": {
+          "description": "Env var holding the run's HMAC callback token.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "LocalOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "path"
+      ],
+      "description": "Copy results to a folder on the GPU box (used for local runs and smoke tests).",
+      "properties": {
+        "type": {
+          "const": "local"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     }
   }

@@ -156,10 +156,6 @@ class S3Output(BaseModel):
     secret_key_env: Annotated[str, Field(min_length=1)]
 
 
-class Output(RootModel[HfHubOutput | GdriveOutput | S3Output]):
-    root: HfHubOutput | GdriveOutput | S3Output
-
-
 class Callback(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -178,6 +174,22 @@ class Callback(BaseModel):
     ]
 
 
+class LocalOutput(BaseModel):
+    """
+    Copy results to a folder on the GPU box (used for local runs and smoke tests).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["local"]
+    path: Annotated[str, Field(min_length=1)]
+
+
+class Output(RootModel[HfHubOutput | GdriveOutput | S3Output | LocalOutput]):
+    root: HfHubOutput | GdriveOutput | S3Output | LocalOutput
+
+
 class JobSpec(BaseModel):
     """
     Contract between the API and the GPU runner. Produced by Autopilot and the compiler; users never see it. Secrets are never inlined: they are passed as names of environment variables set on the GPU box.
@@ -189,7 +201,7 @@ class JobSpec(BaseModel):
     spec_version: Annotated[Literal[1], Field(description="Contract version.")]
     run_id: Annotated[str, Field(description="Run this job belongs to.", min_length=1)]
     engine: Annotated[
-        Literal["unsloth", "axolotl"], Field(description="Training engine.")
+        Literal["unsloth", "axolotl", "trl"], Field(description="Training engine.")
     ]
     model: Model
     data: Data

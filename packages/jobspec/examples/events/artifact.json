@@ -1,0 +1,12 @@
+{
+  "run_id": "run_example_001",
+  "seq": 3,
+  "ts": "2026-12-10T08:30:00Z",
+  "kind": "artifact",
+  "artifact_kind": "gguf",
+  "uri": "https://huggingface.co/my-team/support-bot",
+  "size_bytes": 2019876543,
+  "meta": {
+    "quant": "q4_k_m"
+  }
+}

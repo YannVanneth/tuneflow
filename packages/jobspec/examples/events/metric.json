@@ -1,0 +1,12 @@
+{
+  "run_id": "run_example_001",
+  "seq": 2,
+  "ts": "2026-12-10T08:01:00Z",
+  "kind": "metric",
+  "step": 10,
+  "values": {
+    "loss": 1.23,
+    "lr": 0.0002,
+    "progress": 0.1
+  }
+}
