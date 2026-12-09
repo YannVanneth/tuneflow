@@ -16,7 +16,7 @@ import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
 import { SessionCtx } from "@/lib/session";
 import type { GroupStatus } from "@/lib/types";
-import type { Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
+import type { DatasetOut, Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
 import { DemoBanner } from "@/components/runs/demo-banner";
 import { useRunLimits } from "@/components/runs/use-run-limits";
 import { formatDuration, formatUsd } from "./cost";
@@ -51,7 +51,8 @@ const MODEL_ICONS = [<IconFeather key="s" />, <IconBrain key="m" />, <IconCpu ke
 
 type ModelEstimate = { estimate?: Estimate; error?: string };
 
-export function NewRunForm() {
+/** `datasetId` (from /runs/new?dataset=<id>, e.g. after making examples from files) starts with that file chosen. */
+export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string | null } = {}) {
   const { t, num } = useI18n();
   const router = useRouter();
   const usd = (n: number) => formatUsd(n, num);
@@ -77,6 +78,18 @@ export function NewRunForm() {
   const round = useRef(0);
 
   useEffect(() => { setHfOwner(savedOwner()); }, []);
+  useEffect(() => {
+    if (!initialDatasetId) return;
+    let live = true;
+    api<DatasetOut>(`/api/datasets/${encodeURIComponent(initialDatasetId)}`)
+      .then((dataset) => {
+        if (!live) return;
+        setFile({ kind: "ready", dataset });
+        setName(dataset.filename.replace(/\.jsonl$/i, ""));
+      })
+      .catch((e) => live && setFile({ kind: "error", message: e instanceof ApiError ? t(e.message) : t("Something went wrong. Please try again.") }));
+    return () => { live = false; };
+  }, [initialDatasetId, t]);
   useEffect(() => {
     let live = true;
     api<GroupStatus>("/api/settings/status").then((st) => live && setHfConnected(st.huggingface !== false)).catch(() => {});

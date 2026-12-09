@@ -2,7 +2,9 @@
 
 // Start a new training, with the price shown before anything is spent.
 
+import { Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { IconArrowLeft, IconArrowRight, IconFileText } from "@tabler/icons-react";
 import { PAGE, PageHeader } from "@/components/kit";
 import { NewRunForm } from "@/components/new-run/new-run-form";
@@ -25,7 +27,15 @@ export default function NewRun() {
         <span>{t("No training file?")} <span className="font-semibold text-brand-700">{t("Make one from your documents")}</span></span>
         <IconArrowRight size={14} className="text-brand-600 transition-transform group-hover:translate-x-0.5" />
       </Link>
-      <NewRunForm />
+      <Suspense fallback={null}>
+        <FormFromLink />
+      </Suspense>
     </div>
   );
+}
+
+/** /runs/new?dataset=<id>: start with that training file chosen (the review screen's "Use to train" links here). */
+function FormFromLink() {
+  const dataset = useSearchParams().get("dataset");
+  return <NewRunForm datasetId={dataset} />;
 }
