@@ -179,7 +179,7 @@ async def start_workflow(workflow_id: str, body: StartRequest, user: CurrentUser
         new_run = NewRun(**checked.choices.model_dump(), name=wf.name, max_spend_usd=checked.cap_usd,
                          hf_repo=checked.hf_repo)
         try:
-            run = await create_run_for(db, user, settings, enqueue, new_run)
+            run = await create_run_for(db, user, settings, enqueue, new_run, vast=vast)
         except RunRefused as exc:
             raise HTTPException(exc.status, exc.message) from None
         db.add(WorkflowRun(run_id=run.id, workflow_id=wf.id, graph_json=wf.graph_json))

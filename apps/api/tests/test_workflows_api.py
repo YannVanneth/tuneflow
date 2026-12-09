@@ -467,3 +467,33 @@ def test_delete_project_keeps_runs(client, vast, enqueued):
     db = client.app.state.session_factory()
     assert db.get(Workflow, wf["id"]) is None and db.get(WorkflowRun, run["id"]) is not None
     db.close()
+
+
+def test_start_stores_the_decision_the_check_showed(client, vast, enqueued):
+    """Start prices with the same offers as the check, so the stored decision is the fitted one the person saw
+    (a tight limit makes Autopilot step down; without the offers it would store the un-fitted decision)."""
+    from tuneflow_api.autopilot import Decision
+    from tuneflow_api.models import RunSettings
+
+    setup_admin(client)
+    connect_vast(client)
+    connect_hf(client)
+    lines = [chat_line(f"សំណួរ {i} អំពីផលិតផល", "ចម្លើយដែលវែងបន្តិច " * 20) for i in range(30)]
+    ds = upload(client, "\n".join(lines) + "\n").json()["id"]  # Khmer: Autopilot first picks a bigger brain
+    wf = ready_project(client, ds, model="auto")
+    g = json.loads(json.dumps(wf["graph"]))
+    node(g, "compute")["config"]["max_spend_usd"] = 3
+    vast.offers = [make_offer(3, "RTX 4090", 24, 2.5)]
+    assert save(client, wf["id"], g).status_code == 200
+    res = check(client, wf["id"]).json()
+    assert res["can_start"] is True, res["problems"]
+    shown = Decision.model_validate(res["estimate"]["decision"])
+    assert shown.stepped_down and shown.model_id == "llama-3.2-3b"  # the bigger brain did not fit the limit
+    r = start(client, wf["id"], res["estimate"]["usd_high"])
+    assert r.status_code == 201, r.text
+    db = client.app.state.session_factory()
+    try:
+        stored = Decision.model_validate_json(db.get(RunSettings, r.json()["id"]).decision_json)
+    finally:
+        db.close()
+    assert stored == shown and r.json()["model_id"] == shown.model_id
