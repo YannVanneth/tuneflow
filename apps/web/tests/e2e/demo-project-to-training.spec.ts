@@ -30,11 +30,11 @@ test("demo: from a goal to a finished training, all on Auto", async ({ page }) =
   await bar.getByRole("button", { name: /Fix \d+ things? before starting/ }).click();
   const settings = page.getByRole("region", { name: "Step settings" });
   await expect(settings.getByRole("heading", { level: 2 })).toHaveText("Your training data");
-  await settings.getByLabel("Upload a file").setInputFiles(TRAINING_FILE);
+  await settings.getByLabel("Upload ready-made examples (.jsonl)").setInputFiles(TRAINING_FILE);
   await expect(settings.getByRole("radio", { name: /support-chat\.jsonl/ })).toBeChecked({ timeout: 15_000 });
 
   // The price shows in dollars before anything starts; Autopilot chose the rest.
-  await expect(bar).toContainText(/Estimated cost: \$\d+\.\d\d/, { timeout: 15_000 });
+  await expect(bar).toContainText(/about \$\d+\.\d\d · /, { timeout: 15_000 });
   await expect(page.getByText("Saved")).toBeVisible();
   const start = bar.getByRole("button", { name: /^Start training \(at most \$\d+\.\d\d\)$/ });
   await expect(start).toBeEnabled();

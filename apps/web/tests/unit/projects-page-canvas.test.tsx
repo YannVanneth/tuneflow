@@ -38,7 +38,7 @@ describe("project page with the real canvas", () => {
     render(<ProjectView id={WORKFLOW.id} />);
     expect(await screen.findByRole("group", { name: "Project canvas" })).toBeInTheDocument();
     await settle();
-    expect(screen.getByRole("button", { name: /Add a step/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a step" })).toBeInTheDocument();
   });
 
   it("Fix N things opens and shows the step with the first problem", async () => {

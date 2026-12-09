@@ -1,17 +1,18 @@
 "use client";
 
-// One project: the canvas, the price and Start. See components/projects/project-view.tsx.
+// One project, edge to edge: the canvas fills everything right of the sidebar. See components/projects/project-view.tsx.
+// ?dataset=<id> (back from making a training file) is handed to the view, which uses it and removes it.
 
-import { useParams } from "next/navigation";
-import { PAGE } from "@/components/kit";
-import { cn } from "@/lib/cn";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { ProjectView } from "@/components/projects/project-view";
 
-export default function ProjectPage() {
+function Project() {
   const { id } = useParams<{ id: string }>();
-  return (
-    <div className={cn(PAGE.grid, "max-w-none")}>
-      <ProjectView key={id} id={id} />
-    </div>
-  );
+  const dataset = useSearchParams().get("dataset");
+  return <ProjectView key={id} id={id} datasetId={dataset} />;
+}
+
+export default function ProjectPage() {
+  return <Suspense><Project /></Suspense>;
 }
