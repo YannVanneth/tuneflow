@@ -1,0 +1,26 @@
+#!/bin/sh
+# One-time setup on every start, before any service runs (s6-rc oneshot "cont-init").
+set -eu
+
+# The app's fixed defaults point at the compose hostnames db, redis, api and tunnel.
+# Here every service runs in this one container, so those names mean this machine.
+if ! grep -q '# tuneflow all-in-one' /etc/hosts; then
+  echo '127.0.0.1 db redis api tunnel # tuneflow all-in-one' >> /etc/hosts
+fi
+
+# One /data volume holds everything: instance.key (written by the api) and Postgres in /data/pg.
+mkdir -p /data/pg /run/postgresql
+chown tuneflow:tuneflow /data
+chown -R postgres:postgres /data/pg /run/postgresql
+chmod 0700 /data/pg
+
+if [ ! -s /data/pg/PG_VERSION ]; then
+  echo "cont-init: creating the database in /data/pg"
+  pwfile=$(mktemp)
+  echo tuneflow > "$pwfile"
+  chown postgres "$pwfile"
+  s6-setuidgid postgres initdb -D /data/pg -U tuneflow --pwfile="$pwfile" \
+    --auth-local=trust --auth-host=scram-sha-256 --encoding=UTF8 >/dev/null
+  rm -f "$pwfile"
+  echo 'CREATE DATABASE tuneflow' | s6-setuidgid postgres postgres --single -D /data/pg -j postgres >/dev/null
+fi

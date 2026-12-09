@@ -1,0 +1,6 @@
+#!/bin/sh
+exec 2>&1
+/etc/s6-overlay/scripts/wait-for db 5432
+/etc/s6-overlay/scripts/wait-for redis 6379
+cd /data
+exec s6-setuidgid tuneflow uvicorn tuneflow_api.main:app --host 127.0.0.1 --port 8000
