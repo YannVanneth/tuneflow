@@ -128,7 +128,7 @@ def test_unsloth_named_target_modules_pass_through(tmp_path, fake_unsloth, built
     assert peft["target_modules"] == ["q_proj", "v_proj"]
 
 
-@pytest.mark.parametrize("objective", ["dpo", "orpo"])
+@pytest.mark.parametrize("objective", ["dpo", "orpo", "kto", "simpo"])
 def test_unsloth_dpo_patches_trainer(tmp_path, fake_unsloth, built, objective):
     spec = make_spec(method__objective=objective, data__format="preference")
     UnslothEngine().train(_ctx(tmp_path, spec, "preference.jsonl", "preference"))
@@ -136,13 +136,19 @@ def test_unsloth_dpo_patches_trainer(tmp_path, fake_unsloth, built, objective):
     assert built[0]["objective"] == objective
 
 
-def test_unsloth_supports_sft_dpo_orpo_only(monkeypatch):
+def test_unsloth_supports_m7_objectives_and_refuses_grpo_and_full(monkeypatch):
     monkeypatch.setattr(unsloth_engine, "cuda_available", lambda: True)
     monkeypatch.setattr(unsloth_engine, "unsloth_installed", lambda: True)
     engine = UnslothEngine()
     assert engine.supports(make_spec()) is None
     assert engine.supports(make_spec(method__objective="dpo", data__format="preference")) is None
-    assert "kto" in engine.supports(make_spec(method__objective="kto", data__format="preference"))
+    assert engine.supports(make_spec(method__objective="orpo", data__format="preference")) is None
+    assert engine.supports(make_spec(method__objective="kto", data__format="preference")) is None
+    assert engine.supports(make_spec(method__objective="simpo", data__format="preference")) is None
+    assert engine.supports(make_spec(method__objective="cpt", data__format="text")) is None
+    assert engine.supports(make_spec(method__type="dora")) is None
+    grpo_reason = engine.supports(make_spec(method__objective="grpo"))
+    assert grpo_reason and "reward" in grpo_reason.lower()
     assert engine.supports(make_spec(method__type="full", method__lora=None))
 
 
