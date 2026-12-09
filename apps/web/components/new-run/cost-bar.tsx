@@ -7,7 +7,7 @@
 import { IconAlertTriangle, IconChevronDown, IconCoin, IconPlayerPlayFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Button, Spinner } from "@/components/kit";
+import { Badge, Button, Spinner } from "@/components/kit";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { type CostState, formatDuration, formatUsd, startBlocker } from "./cost";
@@ -34,6 +34,9 @@ export function CostBar({ onStart, ...state }: CostState & { onStart: () => void
                   {e ? usd(e.usd) : "$—"}
                 </span>
                 {e && <><span aria-hidden>·</span><span>{formatDuration(e.hours, t, num)}</span></>}
+                {e?.interruptible && e.savings_usd != null && e.savings_usd > 0 && (
+                  <Badge tone="done">{t("Saves about {usd}", { usd: usd(e.savings_usd) })}</Badge>
+                )}
               </p>
               {e && (
                 <p className="text-xs text-neutral-500">

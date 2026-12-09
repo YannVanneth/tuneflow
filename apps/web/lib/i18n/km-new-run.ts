@@ -98,4 +98,9 @@ export const KM_NEW_RUN: Record<string, string> = {
     "វានឹងឈប់ដោយខ្លួនឯង ប្រសិនបើវាដល់ {cap}។ GPU តែងតែត្រូវបានបិទនៅចុងបញ្ចប់ ដូច្នេះគ្មានអ្វីបន្តគិតថ្លៃទេ។",
   "Yes, start ({usd})": "បាទ/ចាស ចាប់ផ្តើម ({usd})",
   "That training file could not be found. It may have been deleted.": "រកមិនឃើញឯកសារបង្វឹកនោះទេ។ ប្រហែលជាវាត្រូវបានលុប។",
+  "Advanced settings": "ការកំណត់កម្រិតខ្ពស់",
+  "Allow cheaper interruptible computers": "អនុញ្ញាតឱ្យប្រើកុំព្យូទ័រថោកដែលអាចត្រូវបានយកមកវិញ",
+  "Costs less. If the computer is taken back, training resumes automatically from a saved checkpoint.":
+    "ចំណាយតិចជាង។ ប្រសិនបើកុំព្យូទ័រត្រូវបានយកមកវិញ ការបង្វឹកនឹងបន្តដោយស្វ័យប្រវត្តិពីចំណុចដែលបានរក្សាទុក។",
+  "Saves about {usd}": "សន្សំបានប្រហែល {usd}",
 };
