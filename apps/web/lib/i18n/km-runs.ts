@@ -91,4 +91,7 @@ export const KM_RUNS: Record<string, string> = {
   "Error detail (admins only)": "ព័ត៌មានលម្អិតនៃកំហុស (សម្រាប់តែអ្នកគ្រប់គ្រង)",
   Log: "កំណត់ហេតុ",
   "No log lines yet.": "មិនទាន់មានកំណត់ហេតុនៅឡើយទេ។",
+
+  // GPU demo mode (docker-compose.demo.yml)
+  "Demo mode: no real GPU is rented and nothing is charged.": "របៀបសាកល្បង៖ មិនមានការជួល GPU ពិតប្រាកដ ហើយមិនគិតថ្លៃអ្វីទាំងអស់។",
 };

@@ -21,7 +21,9 @@ import { LinkButton, SpendMeter, StatusBadge } from "./bits";
 import { etaInWords, fileSize, isFinal, money } from "./format";
 import { LossChart } from "./loss-chart";
 import { PhaseTimeline } from "./phase-timeline";
+import { DemoBanner } from "./demo-banner";
 import { useRun } from "./use-run";
+import { useRunLimits } from "./use-run-limits";
 
 const enter = { initial: { opacity: 0, y: 14, scale: 0.98 }, animate: { opacity: 1, y: 0, scale: 1 } };
 
@@ -277,6 +279,7 @@ export function RunView({ id }: { id: string }) {
   const { user } = useSession();
   const still = useReducedMotion();
   const { run, events, error, replace } = useRun(id);
+  const limits = useRunLimits();
 
   if (!run) {
     return (
@@ -301,6 +304,7 @@ export function RunView({ id }: { id: string }) {
           <StatusBadge status={run.status} />
         </div>
         <p className="text-sm text-neutral-500">{subtitle}</p>
+        <DemoBanner on={limits?.demo_gpu} />
         {error && (
           <p role="status" className="flex items-center gap-2 text-xs text-amber-700">
             <IconWifiOff className="size-3.5" />{t("Can't reach the server right now. Trying again…")}

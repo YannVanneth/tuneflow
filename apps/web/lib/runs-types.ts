@@ -50,6 +50,8 @@ export interface Estimate {
 export interface RunLimits {
   run_max_spend_usd: number;
   remaining_budget_usd: number;
+  /** GPU demo mode: no real GPU is rented and nothing is charged. */
+  demo_gpu: boolean;
 }
 
 export interface NewRun {

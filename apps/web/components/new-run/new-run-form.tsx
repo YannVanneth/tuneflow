@@ -10,7 +10,9 @@ import { Badge, Button, Field, Input, Modal, Spinner } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
-import type { Effort, Estimate, ModelCard, NewRun, RunDetail, RunLimits } from "@/lib/runs-types";
+import type { Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
+import { DemoBanner } from "@/components/runs/demo-banner";
+import { useRunLimits } from "@/components/runs/use-run-limits";
 import { formatDuration, formatUsd } from "./cost";
 import { CostBar } from "./cost-bar";
 import { ChoiceCard, FileDrop, type FileState, Step } from "./parts";
@@ -61,16 +63,15 @@ export function NewRunForm() {
 
   // The team's limit for one training and the budget left, for everyone (members can't read the settings).
   // The default never goes above what is left this month, so a fresh form never starts over budget.
+  const limits = useRunLimits();
   useEffect(() => {
-    api<RunLimits>("/api/runs/limits").then((l) => {
-      const team = Number(l.run_max_spend_usd);
-      if (!Number.isFinite(team) || team <= 0) return;
-      setTeamLimit(team);
-      const left = Number(l.remaining_budget_usd);
-      const start = Number.isFinite(left) && left > 0 ? Math.min(team, left) : team;
-      setMaxSpend(String(Math.floor(start * 100) / 100));
-    }).catch(() => {});
-  }, []);
+    const team = Number(limits?.run_max_spend_usd);
+    if (!Number.isFinite(team) || team <= 0) return;
+    setTeamLimit(team);
+    const left = Number(limits?.remaining_budget_usd);
+    const start = Number.isFinite(left) && left > 0 ? Math.min(team, left) : team;
+    setMaxSpend(String(Math.floor(start * 100) / 100));
+  }, [limits]);
 
   const datasetId = file.kind === "ready" ? file.dataset.id : null;
 
@@ -138,6 +139,7 @@ export function NewRunForm() {
 
   return (
     <div className="flex flex-col gap-4">
+      <DemoBanner on={limits?.demo_gpu} />
       <Step n={1} title="Your training file" km="ឯកសារបង្វឹករបស់អ្នក" done={file.kind === "ready"}
         hint={t("The examples your AI learns from: questions and the answers you want.")}>
         <FileDrop state={file} onFile={onFile} />

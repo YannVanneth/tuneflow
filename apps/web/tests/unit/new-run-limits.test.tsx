@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("new-run limits", () => {
   // Rendered with no session at all, as a member would be: the default must not need GET /api/settings (admin-only).
   it("max-spend default comes from /api/runs/limits", async () => {
-    const fetch = serve({ run_max_spend_usd: 3, remaining_budget_usd: 18.2 });
+    const fetch = serve({ run_max_spend_usd: 3, remaining_budget_usd: 18.2, demo_gpu: false });
     render(<NewRunForm />);
     const input = screen.getByLabelText(/Most this training may spend/);
     await waitFor(() => expect(input).toHaveValue("3"));
@@ -35,7 +35,7 @@ describe("new-run limits", () => {
   });
 
   it("never defaults above the budget that is left", async () => {
-    serve({ run_max_spend_usd: 5, remaining_budget_usd: 1.25 });
+    serve({ run_max_spend_usd: 5, remaining_budget_usd: 1.25, demo_gpu: false });
     render(<NewRunForm />);
     await waitFor(() => expect(screen.getByLabelText(/Most this training may spend/)).toHaveValue("1.25"));
   });
