@@ -98,4 +98,5 @@ export const KM_RUNS: Record<string, string> = {
   "The quality check could not run.": "មិនអាចធ្វើការពិនិត្យគុណភាពបានទេ។",
   "The before/after answers could not be made.": "មិនអាចបង្កើតចម្លើយមុន/ក្រោយបានទេ។",
   "One extra part could not be made.": "មិនអាចបង្កើតផ្នែកបន្ថែមមួយបានទេ។",
+  "Reconnecting…": "កំពុងភ្ជាប់ឡើងវិញ…",
 };
