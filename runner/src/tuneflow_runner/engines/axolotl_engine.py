@@ -421,13 +421,16 @@ class AxolotlEngine:
                 recent.append(line.rstrip("\n"))
                 parser.feed(line)
             returncode = proc.wait()
-        except KeyboardInterrupt:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-            raise
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            if proc.stdout is not None:
+                proc.stdout.close()
 
         if returncode != 0:
             raise classify_failure(returncode, "\n".join(recent))
