@@ -171,6 +171,7 @@ def test_vast_key_with_non_ascii_is_friendly(client):
 PUBLIC = {("GET", "/api/health"), ("GET", "/api/setup/status"), ("POST", "/api/setup/admin"),
           ("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
 SIGNED_IN = {("GET", "/api/auth/me"), ("GET", "/api/settings/status")}
+SIGNED_IN |= {("GET", "/api/models"), ("POST", "/api/runs/estimate")}  # members price their own runs
 
 
 def _routes(app):
