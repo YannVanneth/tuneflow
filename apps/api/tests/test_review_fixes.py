@@ -170,7 +170,13 @@ def test_vast_key_with_non_ascii_is_friendly(client):
 # 14 — every non-public route rejects members and anonymous visitors
 PUBLIC = {("GET", "/api/health"), ("GET", "/api/setup/status"), ("POST", "/api/setup/admin"),
           ("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
-SIGNED_IN = {("GET", "/api/auth/me"), ("GET", "/api/settings/status")}
+SIGNED_IN = {("GET", "/api/auth/me"), ("GET", "/api/settings/status"),
+             # M3 runs: members use these for their own runs (ownership is tested in test_runs_api.py).
+             ("POST", "/api/datasets"), ("POST", "/api/runs"), ("GET", "/api/runs"),
+             ("GET", "/api/runs/{run_id}"), ("POST", "/api/runs/{run_id}/cancel"),
+             ("GET", "/api/runs/{run_id}/events"),
+             # Runner routes take a per-run token, not a session (tested in test_runner_callbacks.py).
+             ("POST", "/api/runner/runs/{run_id}/events"), ("GET", "/api/runner/runs/{run_id}/data")}
 
 
 def _routes(app):
