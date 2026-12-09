@@ -30,6 +30,7 @@ export function PricePanel({ estimate, estimating, error, target, onTarget, onMa
   const usd = (n: number) => money(n, num);
   const e = error ? null : estimate;
   const shown = target ?? e?.n_examples ?? 600;
+  const fill = ((Math.min(MAX_EXAMPLES, Math.max(MIN_EXAMPLES, shown)) - MIN_EXAMPLES) / (MAX_EXAMPLES - MIN_EXAMPLES)) * 100;
   const overBudget = !!e && !e.fits_monthly_budget;
   const blocked = !e || overBudget || !!waiting || estimating;
   const b = (s: React.ReactNode) => <strong className="font-bold text-neutral-900 tabular-nums">{s}</strong>;
@@ -69,7 +70,11 @@ export function PricePanel({ estimate, estimating, error, target, onTarget, onMa
         </div>
         <input id="build-target" type="range" min={MIN_EXAMPLES} max={MAX_EXAMPLES} step={50} value={shown} disabled={!e && !error}
           onChange={(ev) => onTarget(Number(ev.target.value))}
-          className="h-2 w-full cursor-pointer accent-brand-600 disabled:cursor-not-allowed" />
+          style={{ background: `linear-gradient(to right, var(--color-brand-500) ${fill}%, var(--color-brand-100) ${fill}%)` }}
+          className="h-2 w-full cursor-pointer appearance-none rounded-full outline-none disabled:cursor-not-allowed
+            focus-visible:ring-4 focus-visible:ring-brand-500/20
+            [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-brand-600 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:shadow-brand-900/20
+            [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-brand-600 [&::-moz-range-thumb]:bg-white" />
         <div className="flex justify-between text-[11px] text-neutral-500 tabular-nums">
           <span>{t("Fewer, cheaper")}</span><span>{t("More, better coverage")}</span>
         </div>
