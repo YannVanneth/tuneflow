@@ -1,2 +1,155 @@
 // Khmer for making training examples (M4 builds page). Merged into KM in ./km.ts; keyed by the English text.
-export const KM_BUILDS: Record<string, string> = {};
+export const KM_BUILDS: Record<string, string> = {
+  // Sidebar, list and the link from the new-training page
+  "Your data": "ទិន្នន័យរបស់អ្នក",
+  "All your data": "ទិន្នន័យទាំងអស់របស់អ្នក",
+  "Training examples made from your own documents. Check them, then use them to train.":
+    "ឧទាហរណ៍បង្វឹកដែលបង្កើតពីឯកសាររបស់អ្នកផ្ទាល់។ ពិនិត្យវា រួចប្រើវាដើម្បីបង្វឹក។",
+  "Make examples from files": "បង្កើតឧទាហរណ៍ពីឯកសារ",
+  "Turn your documents into training examples": "បំប្លែងឯកសាររបស់អ្នកទៅជាឧទាហរណ៍បង្វឹក",
+  "Drop in handbooks, FAQs or spreadsheets. An AI writes practice examples from them, and you see the price before anything is spent.":
+    "ដាក់សៀវភៅណែនាំ សំណួរញឹកញាប់ ឬតារាងទិន្នន័យ។ AI សរសេរឧទាហរណ៍ហាត់រៀនពីវា ហើយអ្នកឃើញតម្លៃមុនពេលចំណាយអ្វីទាំងអស់។",
+  "Your data could not be loaded. Please try again.": "មិនអាចផ្ទុកទិន្នន័យរបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "1 file": "ឯកសារ ១",
+  "{n} files": "ឯកសារ {n}",
+  "{n} examples": "ឧទាហរណ៍ {n}",
+  "{usd} spent": "បានចំណាយ {usd}",
+  "No training file?": "គ្មានឯកសារបង្វឹក?",
+  "Make one from your documents": "បង្កើតមួយពីឯកសាររបស់អ្នក",
+
+  // Status words
+  "Adding files": "កំពុងបន្ថែមឯកសារ",
+  "Reading files": "កំពុងអានឯកសារ",
+  "Ready to make examples": "រួចរាល់សម្រាប់បង្កើតឧទាហរណ៍",
+  "Writing examples": "កំពុងសរសេរឧទាហរណ៍",
+  "Ready to check": "រួចរាល់សម្រាប់ពិនិត្យ",
+  "Didn't finish": "មិនបានបញ្ចប់",
+
+  // New: goal and name
+  "Make training examples from your files": "បង្កើតឧទាហរណ៍បង្វឹកពីឯកសាររបស់អ្នក",
+  "Pick what your AI should learn, add your documents, and see the price before anything is spent.":
+    "ជ្រើសរើសអ្វីដែល AI របស់អ្នកគួររៀន បន្ថែមឯកសារ ហើយមើលតម្លៃមុនពេលចំណាយអ្វីទាំងអស់។",
+  "What should your AI learn to do?": "តើ AI របស់អ្នកគួររៀនធ្វើអ្វី?",
+  "This decides what kind of examples are written from your files.": "ចំណុចនេះកំណត់ប្រភេទឧទាហរណ៍ដែលត្រូវសរសេរពីឯកសាររបស់អ្នក។",
+  "Answer questions about my documents": "ឆ្លើយសំណួរអំពីឯកសាររបស់ខ្ញុំ",
+  "Questions people might ask, answered from your files.": "សំណួរដែលមនុស្សអាចសួរ ឆ្លើយដោយផ្អែកលើឯកសាររបស់អ្នក។",
+  "Talk in my brand's style": "និយាយតាមរចនាប័ទ្មម៉ាករបស់ខ្ញុំ",
+  "Replies and short texts written the way your files are written.": "ការឆ្លើយតប និងអត្ថបទខ្លីៗ សរសេរតាមរបៀបដែលឯកសាររបស់អ្នកសរសេរ។",
+  "Customer support": "សេវាជំនួយអតិថិជន",
+  "Conversations between a customer and a helpful support person.": "ការសន្ទនារវាងអតិថិជន និងបុគ្គលិកជំនួយដែលចិត្តល្អ។",
+  "Sort or pull out information": "តម្រៀប ឬទាញយកព័ត៌មាន",
+  "Examples of picking out details or putting text in a category.": "ឧទាហរណ៍នៃការរើសយកព័ត៌មានលម្អិត ឬដាក់អត្ថបទក្នុងប្រភេទមួយ។",
+  "Give it a name": "ដាក់ឈ្មោះ",
+  "Something you'll recognise later, like the name of your shop or handbook.":
+    "ឈ្មោះដែលអ្នកនឹងចាំបានពេលក្រោយ ដូចជាឈ្មោះហាង ឬសៀវភៅណែនាំរបស់អ្នក។",
+  "e.g. Support handbook": "ឧ. សៀវភៅណែនាំសេវាជំនួយ",
+  "Pick one of the {n} goals above to continue.": "ជ្រើសរើសគោលដៅមួយក្នុងចំណោម {n} ខាងលើ ដើម្បីបន្ត។",
+  "Next: add your files": "បន្ទាប់៖ បន្ថែមឯកសាររបស់អ្នក",
+
+  // Files
+  "Add your files": "បន្ថែមឯកសាររបស់អ្នក",
+  "The documents your AI should learn from: handbooks, FAQs, policies, notes, spreadsheets.":
+    "ឯកសារដែល AI របស់អ្នកគួររៀន៖ សៀវភៅណែនាំ សំណួរញឹកញាប់ គោលការណ៍ កំណត់ត្រា តារាងទិន្នន័យ។",
+  "These are the files your examples are made from.": "ទាំងនេះជាឯកសារដែលឧទាហរណ៍របស់អ្នកត្រូវបានបង្កើតឡើង។",
+  "Drag your documents here, as many as you like": "អូសឯកសាររបស់អ្នកមកទីនេះ ច្រើនប៉ុន្មានក៏បាន",
+  "Drop more files here": "ទម្លាក់ឯកសារបន្ថែមនៅទីនេះ",
+  "PDF, Word, Excel, CSV, text or web pages. Up to 50 MB each.": "PDF, Word, Excel, CSV, អត្ថបទ ឬទំព័រវេប។ រហូតដល់ ៥០ MB ក្នុងមួយឯកសារ។",
+  "Choose files": "ជ្រើសរើសឯកសារ",
+  "Your files": "ឯកសាររបស់អ្នក",
+  "Uploading… {p}%": "កំពុងផ្ទុកឡើង… {p}%",
+  "Reading…": "កំពុងអាន…",
+  Ready: "រួចរាល់",
+  "Ready · 1 page": "រួចរាល់ · ១ ទំព័រ",
+  "Ready · {n} pages": "រួចរាល់ · {n} ទំព័រ",
+  "Couldn't read it": "មិនអាចអានបាន",
+  "Couldn't add it": "មិនអាចបន្ថែមបាន",
+  "Remove {name}": "ដក {name} ចេញ",
+  "That file could not be added. Please try again.": "មិនអាចបន្ថែមឯកសារនោះបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "That file could not be removed. Please try again.": "មិនអាចដកឯកសារនោះចេញបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "Add a web page": "បន្ថែមទំព័រវេប",
+  "Add page": "បន្ថែមទំព័រ",
+  "We read the text of the page, like a help centre or an FAQ.": "យើងអានអត្ថបទនៃទំព័រ ដូចជាមជ្ឈមណ្ឌលជំនួយ ឬសំណួរញឹកញាប់។",
+  "That doesn't look like a web address. It should look like https://example.com/page.":
+    "នោះមិនដូចអាសយដ្ឋានវេបទេ។ វាគួរមានទម្រង់ដូច https://example.com/page។",
+  "That web page could not be added. Please try again.": "មិនអាចបន្ថែមទំព័រវេបនោះបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "This kind of file can't be read. Use PDF, Word (.docx), Excel (.xlsx), CSV, text or web pages.":
+    "មិនអាចអានឯកសារប្រភេទនេះបានទេ។ សូមប្រើ PDF, Word (.docx), Excel (.xlsx), CSV, អត្ថបទ ឬទំព័រវេប។",
+  "This file is too big. Files can be up to 50 MB.": "ឯកសារនេះធំពេក។ ឯកសារអាចមានទំហំរហូតដល់ ៥០ MB។",
+  "No text could be found in this file.": "រកមិនឃើញអត្ថបទនៅក្នុងឯកសារនេះទេ។",
+  "This PDF looks like scanned pictures of pages, so its text can't be read yet. Try a PDF with real text.":
+    "PDF នេះហាក់ដូចជារូបភាពស្កេននៃទំព័រ ដូច្នេះមិនទាន់អាចអានអត្ថបទបានទេ។ សូមសាកល្បង PDF ដែលមានអត្ថបទពិត។",
+  "This file is protected with a password. Remove the password and upload it again.":
+    "ឯកសារនេះត្រូវបានការពារដោយពាក្យសម្ងាត់។ សូមដកពាក្យសម្ងាត់ចេញ ហើយផ្ទុកឡើងម្តងទៀត។",
+  "That web page could not be opened. Check the address and try again.": "មិនអាចបើកទំព័រវេបនោះបានទេ។ សូមពិនិត្យអាសយដ្ឋាន ហើយព្យាយាមម្តងទៀត។",
+  "That address points inside your own network, so it can't be used.": "អាសយដ្ឋាននោះចង្អុលទៅក្នុងបណ្តាញរបស់អ្នកផ្ទាល់ ដូច្នេះមិនអាចប្រើបានទេ។",
+
+  // Price
+  "See the price": "មើលតម្លៃ",
+  "An AI reads your files and writes practice examples. You see the price before anything is spent.":
+    "AI អានឯកសាររបស់អ្នក ហើយសរសេរឧទាហរណ៍ហាត់រៀន។ អ្នកឃើញតម្លៃមុនពេលចំណាយអ្វីទាំងអស់។",
+  "We'll create about {n} examples from {pages} pages": "យើងនឹងបង្កើតឧទាហរណ៍ប្រហែល {n} ពី {pages} ទំព័រ",
+  "We'll create about {n} examples from your files": "យើងនឹងបង្កើតឧទាហរណ៍ប្រហែល {n} ពីឯកសាររបស់អ្នក",
+  "about {usd}": "ប្រហែល {usd}",
+  "about {n}": "ប្រហែល {n}",
+  "less than a minute": "តិចជាងមួយនាទី",
+  "about 1 minute": "ប្រហែល ១ នាទី",
+  "about {n} minutes": "ប្រហែល {n} នាទី",
+  "about 1 hour": "ប្រហែល ១ ម៉ោង",
+  "about {n} hours": "ប្រហែល {n} ម៉ោង",
+  "Your remaining budget": "ថវិកាដែលនៅសល់របស់អ្នក",
+  "How many examples": "ចំនួនឧទាហរណ៍",
+  "Fewer, cheaper": "តិចជាង ថោកជាង",
+  "More, better coverage": "ច្រើនជាង គ្របដណ្តប់បានល្អជាង",
+  "Add at least one file or web page to see the price.": "បន្ថែមឯកសារ ឬទំព័រវេបយ៉ាងតិចមួយ ដើម្បីមើលតម្លៃ។",
+  "Your files are still being read. The price shows when they're done.": "ឯកសាររបស់អ្នកកំពុងត្រូវបានអាន។ តម្លៃនឹងបង្ហាញនៅពេលរួចរាល់។",
+  "None of your files could be read. Add another file to see the price.": "មិនអាចអានឯកសាររបស់អ្នកណាមួយបានទេ។ សូមបន្ថែមឯកសារផ្សេង ដើម្បីមើលតម្លៃ។",
+  "Working out the price…": "កំពុងគណនាតម្លៃ…",
+  "The price can't be worked out yet.": "មិនទាន់អាចគណនាតម្លៃបានទេ។",
+  "The price could not be worked out. Please try again.": "មិនអាចគណនាតម្លៃបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "This could cost up to {high}, more than the {left} left in your monthly budget. Try fewer examples, or ask your admin to raise your budget.":
+    "វាអាចចំណាយរហូតដល់ {high} ច្រើនជាង {left} ដែលនៅសល់ក្នុងថវិកាប្រចាំខែរបស់អ្នក។ សូមសាកល្បងឧទាហរណ៍តិចជាងនេះ ឬសុំឱ្យអ្នកគ្រប់គ្រងបង្កើនថវិការបស់អ្នក។",
+  "About 10 examples from each part of your files.": "ឧទាហរណ៍ប្រហែល ១០ ពីផ្នែកនីមួយៗនៃឯកសាររបស់អ្នក។",
+  "20 examples are kept aside to compare answers before and after training.": "ឧទាហរណ៍ ២០ ត្រូវបានទុកដោយឡែក ដើម្បីប្រៀបធៀបចម្លើយមុន និងក្រោយការបង្វឹក។",
+  "Show technical details": "បង្ហាញព័ត៌មានបច្ចេកទេស",
+  "Hide technical details": "លាក់ព័ត៌មានបច្ចេកទេស",
+  "AI model": "ម៉ូដែល AI",
+  "Worst case": "ករណីអាក្រក់បំផុត",
+  Minutes: "នាទី",
+  "You only pay for what is made. It stops before going over your budget.": "អ្នកបង់តែអ្វីដែលបានបង្កើតប៉ុណ្ណោះ។ វាឈប់មុនពេលលើសថវិការបស់អ្នក។",
+  "Make examples": "បង្កើតឧទាហរណ៍",
+  "Make examples ({usd})": "បង្កើតឧទាហរណ៍ ({usd})",
+  "Make about {n} examples?": "បង្កើតឧទាហរណ៍ប្រហែល {n}?",
+  "This costs about {usd} (at most about {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.":
+    "វាចំណាយប្រហែល {usd} (ច្រើនបំផុតប្រហែល {high}) ហើយចំណាយពេល{time}។ វាកាត់ចេញពីថវិកាប្រចាំខែរបស់អ្នក ហើយឈប់មុនពេលលើសវា។",
+  "Making examples could not start. Please try again.": "មិនអាចចាប់ផ្តើមបង្កើតឧទាហរណ៍បានទេ។ សូមព្យាយាមម្តងទៀត។",
+
+  // Progress and result
+  "Make your examples": "បង្កើតឧទាហរណ៍របស់អ្នក",
+  "An AI reads your files and writes practice examples for your AI to learn from.":
+    "AI អានឯកសាររបស់អ្នក ហើយសរសេរឧទាហរណ៍ហាត់រៀន ឱ្យ AI របស់អ្នករៀន។",
+  "Writing examples…": "កំពុងសរសេរឧទាហរណ៍…",
+  "{done} of {total}": "{done} នៃ {total}",
+  "{usd} so far": "{usd} រហូតមកដល់ពេលនេះ",
+  "You can leave this page. The examples keep being written and will be here when you come back.":
+    "អ្នកអាចចាកចេញពីទំព័រនេះ។ ឧទាហរណ៍នៅតែត្រូវបានសរសេរ ហើយនឹងនៅទីនេះពេលអ្នកត្រឡប់មកវិញ។",
+  "{n} examples are ready to check": "ឧទាហរណ៍ {n} រួចរាល់សម្រាប់ពិនិត្យ",
+  "Read them, fix anything that's off, then use them to train. They cost {usd} to make.":
+    "អានវា កែអ្វីដែលមិនត្រឹមត្រូវ រួចប្រើវាដើម្បីបង្វឹក។ ការបង្កើតវាចំណាយអស់ {usd}។",
+  "Check your examples": "ពិនិត្យឧទាហរណ៍របស់អ្នក",
+  "{n} examples were made before it stopped · {usd} spent": "ឧទាហរណ៍ {n} ត្រូវបានបង្កើតមុនពេលវាឈប់ · បានចំណាយ {usd}",
+  "Try again": "ព្យាយាមម្តងទៀត",
+  "This set of examples could not be found. It may have been deleted.": "រកមិនឃើញឧទាហរណ៍ទាំងនេះទេ។ ប្រហែលជាវាត្រូវបានលុប។",
+  "This page could not be loaded. Please try again.": "មិនអាចផ្ទុកទំព័រនេះបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "Making examples needs an AI provider. Ask your admin to connect one in Settings.":
+    "ការបង្កើតឧទាហរណ៍ត្រូវការអ្នកផ្តល់សេវា AI។ សូមឱ្យអ្នកគ្រប់គ្រងភ្ជាប់មួយនៅក្នុងការកំណត់។",
+  "The AI provider did not accept the saved key. Ask your admin to check it in Settings.":
+    "អ្នកផ្តល់សេវា AI មិនទទួលយកសោដែលបានរក្សាទុកទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យវានៅក្នុងការកំណត់។",
+  "The AI provider is busy right now. Try again in a few minutes.": "អ្នកផ្តល់សេវា AI រវល់ពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
+  "The AI provider declined to write examples from some of this text.": "អ្នកផ្តល់សេវា AI បានបដិសេធមិនសរសេរឧទាហរណ៍ពីអត្ថបទមួយចំនួននេះ។",
+  "Making these examples would go over your monthly budget. Ask your admin to raise it.":
+    "ការបង្កើតឧទាហរណ៍ទាំងនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមឱ្យអ្នកគ្រប់គ្រងបង្កើនវា។",
+  "No examples could be made from these files. Try adding more files with more text.":
+    "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
+  "Something went wrong while making examples. Try again; nothing more will be charged.":
+    "មានបញ្ហាពេលបង្កើតឧទាហរណ៍។ សូមព្យាយាមម្តងទៀត មិនគិតថ្លៃបន្ថែមទេ។",
+};
