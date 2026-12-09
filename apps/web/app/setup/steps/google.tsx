@@ -2,7 +2,7 @@
 
 import { IconCheck, IconCopy } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { IconButton } from "@/components/kit";
+import { IconButton, KmSub } from "@/components/kit";
 import { SettingsForm, type FieldDef, type StepProps } from "@/components/settings-form";
 import { useI18n } from "@/lib/i18n";
 
@@ -35,7 +35,7 @@ function RedirectUri() {
     <div className="flex flex-col gap-1.5">
       <span className="flex flex-col">
         <span className="text-[13px] font-semibold text-neutral-700">{t("Redirect address")}</span>
-        <span lang="km" className="font-khmer text-[11px] text-neutral-500">អាសយដ្ឋានបញ្ជូនបន្ត</span>
+        <KmSub className="text-[11px] text-neutral-500">អាសយដ្ឋានបញ្ជូនបន្ត</KmSub>
       </span>
       <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 truncate font-mono text-xs">{uri}</code>

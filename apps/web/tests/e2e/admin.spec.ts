@@ -63,7 +63,7 @@ test("switching to ខ្មែរ shows Khmer nav labels and html lang=km", asy
   await signIn(page, ADMIN);
   await page.getByRole("button", { name: "ខ្មែរ" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "km");
-  await expect(page.getByRole("link", { name: "គម្រោង" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "ការកំណត់" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "ក្រុម" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "គម្រោង", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ការកំណត់", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ក្រុម", exact: true })).toBeVisible();
 });

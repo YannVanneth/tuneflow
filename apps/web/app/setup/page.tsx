@@ -10,7 +10,7 @@ import { IconCheck } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Card, Spinner } from "@/components/kit";
+import { Card, Spinner, KmSub } from "@/components/kit";
 import { LangToggle } from "@/components/lang-toggle";
 import { Logo } from "@/components/logo";
 import type { StepProps } from "@/components/settings-form";
@@ -134,9 +134,8 @@ export default function SetupPage() {
                 </span>
                 <span className="flex min-w-0 flex-col leading-tight">
                   <span className={cn("truncate text-sm", current ? "font-semibold text-neutral-900" : "text-neutral-700")}>{t(s.name)}</span>
-                  <span lang="km" className="truncate font-khmer text-[11px] text-neutral-500">
-                    {s.km}{s.optional ? ` · ${t("optional")}` : ""}
-                  </span>
+                  <KmSub className="truncate text-[11px] text-neutral-500">{s.km}</KmSub>
+                  {s.optional && <span className="truncate text-[11px] text-neutral-500">{t("optional")}</span>}
                 </span>
               </button>
             );
@@ -159,7 +158,7 @@ export default function SetupPage() {
                       {t("Step {n} of {total}", { n: num(index + 1), total: num(STEPS.length - 1) })}
                       {meta.optional && ` · ${t("optional")}`}
                     </p>
-                    <p lang="km" className="font-khmer text-sm text-brand-600">{meta.km}</p>
+                    <KmSub as="p" className="text-sm text-brand-600">{meta.km}</KmSub>
                     <h1 className="text-xl font-semibold tracking-tight">{t(meta.title)}</h1>
                     <p className="text-sm text-neutral-500">{t(meta.description)}</p>
                   </header>

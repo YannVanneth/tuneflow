@@ -36,10 +36,11 @@ export const KM: Record<string, string> = {
     "អ្នកនឹងមើលថែកន្លែងនេះ៖ អញ្ជើញក្រុម កំណត់ថវិកា និងភ្ជាប់សេវាផ្សេងៗ។",
   "The rented training computers need a way to reach this app over the internet.":
     "កុំព្យូទ័រជួលសម្រាប់បង្វឹក ត្រូវការផ្លូវមកដល់កម្មវិធីនេះតាមអ៊ីនធឺណិត។",
-  "Vast.ai rents out the powerful computers that do the training, by the hour.":
-    "Vast.ai ជួលកុំព្យូទ័រខ្លាំងៗ ដែលធ្វើការបង្វឹក គិតជាម៉ោង។",
-  "An AI service helps turn your documents into practice examples for your model.":
-    "សេវា AI ជួយបំប្លែងឯកសាររបស់អ្នកទៅជាឧទាហរណ៍សម្រាប់បង្វឹកម៉ូដែល។",
+  "Vast.ai rents out the powerful computers that do the training, by the hour. Needed before the first training; you can add it later.":
+    "Vast.ai ជួលកុំព្យូទ័រខ្លាំងៗ ដែលធ្វើការបង្វឹក គិតជាម៉ោង។ ត្រូវការមុនការបង្វឹកលើកដំបូង អ្នកអាចបន្ថែមពេលក្រោយ។",
+  "An AI service helps turn your documents into practice examples for your model. You can add it later.":
+    "សេវា AI ជួយបំប្លែងឯកសាររបស់អ្នកទៅជាឧទាហរណ៍សម្រាប់បង្វឹកម៉ូដែល។ អ្នកអាចបន្ថែមពេលក្រោយ។",
+  "Skip for now": "រំលងសិន",
   "Lets people save finished models to their own Google Drive. You can do this later.":
     "អនុញ្ញាតឱ្យមនុស្សរក្សាទុកម៉ូដែលដែលបានបញ្ចប់ទៅ Google Drive ផ្ទាល់ខ្លួន។ អ្នកអាចធ្វើពេលក្រោយ។",
   "Lets people publish finished models on Hugging Face. You can do this later.":

@@ -63,7 +63,16 @@ export function Spinner({ className }: { className?: string }) {
   return <span className={cn("size-4 animate-spin rounded-full border-2 border-current border-r-transparent", className)} />;
 }
 
-/** A form field: English label with an optional Khmer sub-label, then the control, a hint and a plain-words error. */
+/** Khmer text that sits under an English label. Shown only while the app is in Khmer, so English stays English. */
+export function KmSub({ as: Tag = "span", className, children }: {
+  as?: "span" | "p"; className?: string; children: React.ReactNode;
+}) {
+  const { lang } = useI18n();
+  if (lang !== "km") return null;
+  return <Tag lang="km" className={cn("font-khmer", className)}>{children}</Tag>;
+}
+
+/** A form field: English label with an optional Khmer sub-label (Khmer mode only), then the control, a hint and a plain-words error. */
 export function Field({ label, km, hint, error, children, className }: {
   label: string; km?: string; hint?: React.ReactNode; error?: React.ReactNode; children: React.ReactNode; className?: string;
 }) {
@@ -71,7 +80,7 @@ export function Field({ label, km, hint, error, children, className }: {
     <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       <span className="flex flex-col">
         <span className="text-[13px] font-semibold text-neutral-700">{label}</span>
-        {km && <span lang="km" className="font-khmer text-[11px] text-neutral-500">{km}</span>}
+        {km && <KmSub className="text-[11px] text-neutral-500">{km}</KmSub>}
       </span>
       {children}
       {hint && !error && <span className="text-xs text-neutral-500">{hint}</span>}

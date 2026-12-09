@@ -6,7 +6,7 @@
 
 import { IconArrowRight, IconChevronRight, IconDeviceFloppy } from "@tabler/icons-react";
 import { useState } from "react";
-import { Button, Field, Input, Select, useToast } from "@/components/kit";
+import { Button, Field, Input, Select, useToast, KmSub } from "@/components/kit";
 import { TestButton } from "@/components/test-button";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -158,7 +158,7 @@ export function SettingsForm({ group, fields, testable, mode, initial, onSaved, 
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-neutral-700">
             <IconChevronRight size={15} className="transition-transform group-open:rotate-90" />
             {t("Advanced settings")}
-            <span lang="km" className="font-khmer text-[11px] font-normal text-neutral-500">ការកំណត់កម្រិតខ្ពស់</span>
+            <KmSub className="text-[11px] font-normal text-neutral-500">ការកំណត់កម្រិតខ្ពស់</KmSub>
           </summary>
           <div className="mt-3 flex flex-col gap-4">{advanced.map(renderField)}</div>
         </details>
@@ -169,7 +169,7 @@ export function SettingsForm({ group, fields, testable, mode, initial, onSaved, 
         {testable ? <TestButton onTest={test} /> : <span />}
         <div className="flex items-center gap-2">
           {mode === "wizard" && onSkip && (
-            <Button variant="ghost" onClick={onSkip}>{t("Skip")}</Button>
+            <Button variant="ghost" onClick={onSkip}>{t("Skip for now")}</Button>
           )}
           <Button type="submit" variant="primary" loading={saving}>
             {mode === "wizard" ? <>{t("Save & continue")}<IconArrowRight /></> : <><IconDeviceFloppy />{t("Save")}</>}

@@ -49,10 +49,8 @@ test("wizard resumes after reload", async () => {
 });
 
 test("fresh install walks wizard to done", async () => {
-  await page.getByLabel("API key").fill("sk-test-123");
-  await page.getByRole("button", { name: "Test" }).click();
-  await expect(page.getByText("Connected (test double).")).toBeVisible();
-  await page.getByRole("button", { name: "Save & continue" }).click();
+  // The AI provider can be connected later: skipping it finishes setup and leaves a reminder on the home page.
+  await page.getByRole("button", { name: "Skip for now" }).click();
 
   await expect(heading("Google Drive")).toBeVisible();
   await expect(page.getByText(/\/api\/integrations\/google\/callback$/)).toBeVisible();
@@ -65,11 +63,13 @@ test("fresh install walks wizard to done", async () => {
   await page.getByRole("button", { name: "Save & continue" }).click();
 
   await expect(page.getByRole("heading", { name: "Your team space is ready" })).toBeVisible();
-  await expect(page.getByText("រួចរាល់ហើយ!")).toBeVisible();
+  // English pages carry no Khmer sub-labels.
+  await expect(page.getByText("រួចរាល់ហើយ!")).toHaveCount(0);
   await page.getByRole("button", { name: "Go to my workspace" }).click();
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText(ADMIN.name)).toBeVisible();
+  await expect(page.getByText("Connect an AI provider to create training examples")).toBeVisible();
   expect(adminPosts).toBe(1);
 });
 
