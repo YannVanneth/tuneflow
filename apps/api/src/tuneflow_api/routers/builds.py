@@ -4,7 +4,9 @@ Members see only their own builds; admins see all. Reading text out of a source 
 in a worker thread, and moves the build draft -> extracting -> ready. Generation and review live in
 other routes (Task 3); this module only reads sources and cuts them into chunks."""
 
+import json
 import logging
+import re
 import secrets
 import shutil
 import time
@@ -39,12 +41,21 @@ from tuneflow_api.builds.views import build_out, source_out
 from tuneflow_api.ingest.chunk import chunk
 from tuneflow_api.ingest.extract import IngestError, extract_text
 from tuneflow_api.ingest.url_fetch import fetch_url
-from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild, User
+from tuneflow_api.models import (
+    BuildBudgetHold,
+    BuildChunk,
+    BuildExample,
+    BuildSource,
+    DatasetBuild,
+    User,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/builds", tags=["builds"])
 
 MAX_BYTES = MAX_SOURCE_BYTES
+MULTIPART_SLACK = 64 * 1024  # the web sends one file per request; the multipart wrapping around it is small
+_UPLOAD_PATH = re.compile(r"^/api/builds/[^/]+/sources$")
 MAX_FILES_PER_UPLOAD = 100
 COPY_CHUNK = 1024 * 1024
 STUCK_AFTER_S = 120  # a source still "reading" this long after its reader stopped (e.g. a restart) is retried
@@ -53,6 +64,7 @@ NOT_FOUND = "That set of examples could not be found."
 SOURCE_NOT_FOUND = "That file could not be found. It may have been removed already."
 LOCKED = "Files can't be added or removed while examples are being made or checked."
 TOO_MANY = f"Add up to {MAX_FILES_PER_UPLOAD} files at a time."
+BUSY_DELETE = "Examples are being made for this set right now. Wait until they are finished, then delete it."
 
 _in_flight: set[str] = set()  # source ids being read by this process
 
@@ -201,6 +213,68 @@ def _retry_stuck(app: FastAPI, db: Session, b: DatasetBuild, tasks: BackgroundTa
             tasks.add_task(_read_sources, app, [s.id])
 
 
+# --- upload size limit -----------------------------------------------------------------------------
+
+
+class _UploadLimit:
+    """Cut off a file upload to a build once it is bigger than one file may be, before the form is parsed
+    (which would otherwise store the whole body first, before sign-in is even checked). A declared
+    Content-Length over the limit is refused at once; a body without one (chunked) is counted as it arrives
+    and cut off at the limit. Either way the answer is the plain file_too_big sentence (413)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or not _UPLOAD_PATH.match(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+        limit = MAX_BYTES + MULTIPART_SLACK
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > limit:
+            await _too_big(send)
+            return
+        received, too_big, started = 0, False, False
+
+        async def counted():
+            nonlocal received, too_big
+            if too_big:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    too_big = True
+                    return {"type": "http.disconnect"}  # the route stops reading; nothing more is stored
+            return message
+
+        async def guarded(message):
+            nonlocal started
+            if too_big and not started:
+                return  # the route's own answer to the cut-off body is replaced by ours below
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, counted, guarded)
+        except Exception:
+            if not too_big:
+                raise
+        if too_big and not started:
+            await _too_big(send)
+
+
+async def _too_big(send) -> None:
+    body = json.dumps({"detail": BUILD_ERRORS["file_too_big"]}).encode()
+    await send({"type": "http.response.start", "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+    await send({"type": "http.response.body", "body": body})
+
+
+def install_upload_limit(app: FastAPI) -> None:
+    app.add_middleware(_UploadLimit)
+
+
 # --- routes -----------------------------------------------------------------------------------------
 
 
@@ -234,6 +308,10 @@ def get_build(build_id: str, request: Request, tasks: BackgroundTasks, user: Cur
 @router.delete("/{build_id}", status_code=204)
 async def delete_build(build_id: str, request: Request, user: CurrentUser, db: DbSession):
     b = _visible_build(db, user, build_id)
+    if b.status == "generating":  # its spend is still coming in; a stuck build is freed by the worker's cron
+        raise HTTPException(409, BUSY_DELETE)
+    # What it already cost stays in the llm_spend ledger; only the hold on the budget goes.
+    db.execute(delete(BuildBudgetHold).where(BuildBudgetHold.build_id == b.id))
     db.execute(delete(BuildExample).where(BuildExample.build_id == b.id))
     db.execute(delete(BuildChunk).where(BuildChunk.build_id == b.id))
     db.execute(delete(BuildSource).where(BuildSource.build_id == b.id))

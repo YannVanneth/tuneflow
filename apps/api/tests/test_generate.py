@@ -188,8 +188,8 @@ def test_generation_stops_at_budget(env):
 
     est, plan = make_estimate(db, b, db.get(User, b.user_id), SettingsService(db, env.state.keys), 30)
     db.close()
-    # The cap is the estimate's high figure with 20% room, or the budget left if that is smaller.
-    assert plan.cap_usd == pytest.approx(min(est.usd_high * 1.2, est.remaining_budget_usd))
+    # The cap is the estimate's high figure (the "at most" people see), or the budget left if that is smaller.
+    assert plan.cap_usd == pytest.approx(min(est.usd_high, est.remaining_budget_usd))
     assert est.usd_high > 0
 
     # FakeLlm's real cost of a call stays under the estimate's high figure for it.
@@ -210,14 +210,15 @@ def test_generation_stops_at_budget(env):
     assert b.gen_cost_usd == pytest.approx(0.024) and b.gen_cost_usd <= 0.03
     assert len(rows) == 15 and b.status == "reviewing" and "cap" in b.error_detail
 
-    # With no room for even one call: nothing is called and the build fails with the budget sentence.
+    # With no room under its own price cap for even one call: nothing is called and the build fails with the
+    # price-cap sentence (not the monthly budget one: plenty of budget is left).
     db = env.state.session_factory()
     make_build(db, db.get(User, b.user_id), build_id="bld_poor")
     db.close()
     llm = FakeLlm(demo_responder)
     start(env, "bld_poor", llm, target=20, cap=0.0000001)
     b, rows = load(env, "bld_poor")
-    assert llm.requests == [] and b.status == "failed" and b.error_code == "over_monthly_budget"
+    assert llm.requests == [] and b.status == "failed" and b.error_code == "price_cap_reached"
 
 
 def test_estimate_cap_is_limited_by_budget_left(env):

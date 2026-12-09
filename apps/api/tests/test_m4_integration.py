@@ -11,7 +11,7 @@ from tests.helpers_builds import make_build
 from tests.helpers_runs import add_member, login, login_admin, setup_admin
 from tuneflow_api.builds.errors import BUILD_ERRORS
 from tuneflow_api.llm.demo import demo_examples
-from tuneflow_api.models import Dataset, DatasetBuild, Run, User
+from tuneflow_api.models import Dataset, DatasetBuild, LlmSpend, Run, User
 from tuneflow_api.routers.build_examples import get_llm_client, get_start_generation, inline_start
 from tuneflow_api.runs.budget import available_budget_usd
 
@@ -37,6 +37,7 @@ def test_ai_spend_counts_toward_the_gpu_budget(app, client, member):
     db = _db(app)
     b = make_build(db, db.get(User, member), status="reviewing")
     b.gen_cost_usd = 15.0
+    db.add(LlmSpend(user_id=member, build_id=b.id, usd=15.0))
     db.commit()
     assert available_budget_usd(db, db.get(User, member)) == 5.0
     db.close()
@@ -47,6 +48,7 @@ def test_ai_spend_from_last_month_does_not_count(app, client, member):
     db = _db(app)
     b = make_build(db, db.get(User, member), status="reviewing")
     b.gen_cost_usd, b.created_at = 15.0, datetime(2020, 1, 5, tzinfo=UTC)
+    db.add(LlmSpend(user_id=member, build_id=b.id, usd=15.0, created_at=datetime(2020, 1, 5, tzinfo=UTC)))
     db.commit()
     db.close()
     assert client.get("/api/runs/limits").json()["remaining_budget_usd"] == 20.0

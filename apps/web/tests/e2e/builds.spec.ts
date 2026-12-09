@@ -118,6 +118,7 @@ test("create, add files, see price, make examples, see progress", async ({ page 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Make about 1,200 examples?");
   await expect(dialog).toContainText("This costs about $0.70");
+  await expect(dialog).toContainText("(at most $0.98)"); // the server's cap (usd_high), not an approximation
   expect(generate).toBeNull();
   await dialog.getByRole("button", { name: "Make examples ($0.70)" }).click();
   await expect.poll(() => generate).toEqual({ target_examples: 1200 });

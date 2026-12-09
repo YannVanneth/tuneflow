@@ -41,7 +41,7 @@ from tuneflow_api.estimator import count_tokens
 from tuneflow_api.llm.factory import get_llm, llm_price
 from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild, User
-from tuneflow_api.runs.budget import available_budget_usd, hold_for_build
+from tuneflow_api.runs.budget import available_budget_usd, hold_for_build, record_llm_spend
 from tuneflow_api.runs.schemas import DatasetOut
 
 log = logging.getLogger(__name__)
@@ -118,6 +118,15 @@ def _owner(db, b: DatasetBuild) -> User:
     return db.get(User, b.user_id)
 
 
+def _known_price(settings) -> tuple[float, float]:
+    """The AI model's price; with none known no spending cap can be kept, so nothing is made (the demo AI is
+    free and always priced)."""
+    price = llm_price(settings)
+    if price is None:
+        raise HTTPException(400, BUILD_ERRORS["price_unknown"])
+    return price
+
+
 def _has_text(db, b: DatasetBuild) -> bool:
     return bool(db.scalar(select(func.count()).select_from(BuildChunk).where(BuildChunk.build_id == b.id)))
 
@@ -140,6 +149,7 @@ async def start_generating(build_id: str, body: GenerateRequest, user: CurrentUs
         raise HTTPException(409, BUSY)
     if not _has_text(db, b):
         raise HTTPException(400, NO_TEXT)
+    _known_price(settings)
     # No await from the budget check to the commit: on the API's event loop, a second build started at the
     # same moment checks only after this one's hold is saved, so the two can't both spend the same money.
     est, plan = make_estimate(db, b, _owner(db, b), settings, body.target_examples)
@@ -147,9 +157,8 @@ async def start_generating(build_id: str, body: GenerateRequest, user: CurrentUs
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     # A retry after a failure starts again from nothing (what it already cost stays counted).
     db.query(BuildExample).filter(BuildExample.build_id == b.id).delete(synchronize_session=False)
-    # Hold the most generation may spend (its cap) plus what this build already cost, since the hold counts
-    # against the build's whole gen_cost_usd.
-    hold_for_build(db, b, plan.cap_usd + (b.gen_cost_usd or 0.0))
+    # Hold the most this try may spend (its cap); what earlier tries cost is already counted as spent.
+    hold_for_build(db, b, plan.cap_usd)
     b.status, b.target_examples, b.progress = "generating", est.n_examples, 0.0
     b.error_code = b.error_detail = None
     db.commit()
@@ -251,7 +260,8 @@ def delete_example(build_id: str, example_id: int, user: CurrentUser, db: DbSess
 MORE_ERRORS = {
     "auth": (400, "llm_key_invalid"),
     "rate_limited": (503, "llm_rate_limited"),
-    "unavailable": (503, "llm_rate_limited"),
+    "unavailable": (503, "llm_unreachable"),
+    "bad_request": (400, "llm_bad_model"),
     "refused": (400, "llm_refused"),
 }
 
@@ -269,19 +279,24 @@ async def more_like_this(build_id: str, body: MoreLikeThis, user: CurrentUser, d
     user_msg = more_like_prompt(b.goal, chunk.text if chunk else None, chunk.heading if chunk else None,
                                 source.name if source else None, example, body.n)
     system = system_prompt(b.goal)
-    high = call_usd(llm_price(settings), count_tokens(system + user_msg) * 1.5, body.n * MORE_OUT_TOKENS * 2 + 1000)
+    max_tokens = min(16000, body.n * MORE_OUT_TOKENS * 3 + 4000)
+    # Reserve the longest answer the call may return, so it can't cost more than was checked.
+    high = call_usd(_known_price(settings), count_tokens(system + user_msg) * 1.5, max_tokens)
     if high > available_budget_usd(db, _owner(db, b)):
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     try:
         result = await llm.generate_json(system=system, user=user_msg, schema=GeneratedExamples,
-                                         max_tokens=min(16000, body.n * MORE_OUT_TOKENS * 3 + 4000))
+                                         max_tokens=max_tokens)
     except LlmError as exc:
-        b.gen_cost_usd = (b.gen_cost_usd or 0.0) + float(getattr(exc, "cost_usd", 0.0))
+        lost = float(getattr(exc, "cost_usd", 0.0))
+        b.gen_cost_usd = (b.gen_cost_usd or 0.0) + lost
+        record_llm_spend(db, b.user_id, b.id, lost)
         db.commit()
         log.warning("more like this for %s failed: %s", b.id, exc)
         status, code = MORE_ERRORS.get(exc.code, (502, "unknown"))
         raise HTTPException(status, BUILD_ERRORS[code]) from None
     b.gen_cost_usd = (b.gen_cost_usd or 0.0) + result.cost_usd
+    record_llm_spend(db, b.user_id, b.id, result.cost_usd)
     seen = _others_index(db, b)
     made: list[BuildExample] = []
     for ex in result.parsed.examples[: body.n]:

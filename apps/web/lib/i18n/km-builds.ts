@@ -9,8 +9,8 @@ export const KM_BUILD_SERVER: Record<string, string> = {
     "ឯកសាររបស់អ្នកមានអត្ថបទគ្រប់គ្រាន់សម្រាប់ឧទាហរណ៍ប្រហែល {n}។ សូមបន្ថែមឯកសារ ដើម្បីបានច្រើនជាងនេះ។",
   "Demo mode: a built-in demo AI writes the examples, so nothing is charged.":
     "របៀបសាកល្បង៖ AI សាកល្បងដែលមានស្រាប់សរសេរឧទាហរណ៍ ដូច្នេះមិនគិតថ្លៃអ្វីទេ។",
-  "The price of the AI model {model} isn't known, so the cost shows as $0. Your admin can enter its price in Settings.":
-    "មិនដឹងតម្លៃរបស់ម៉ូដែល AI {model} ទេ ដូច្នេះតម្លៃបង្ហាញជា $០។ អ្នកគ្រប់គ្រងអាចបញ្ចូលតម្លៃរបស់វានៅក្នុងការកំណត់។",
+  "The price of the AI model {model} isn't known, so examples can't be made with it yet. Your admin can enter its price in Settings.":
+    "មិនដឹងតម្លៃរបស់ម៉ូដែល AI {model} ទេ ដូច្នេះមិនទាន់អាចបង្កើតឧទាហរណ៍ជាមួយវាបានទេ។ អ្នកគ្រប់គ្រងអាចបញ្ចូលតម្លៃរបស់វានៅក្នុងការកំណត់។",
   "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.":
     "ម៉ូដែល AI {model} សរសេរឧទាហរណ៍។ វាឈប់មុនពេលតម្លៃលើស ${usd}។",
   "This is more than the ${left} left in your monthly budget.": "នេះច្រើនជាង ${left} ដែលនៅសល់ក្នុងថវិកាប្រចាំខែរបស់អ្នក។",
@@ -26,6 +26,8 @@ export const KM_BUILD_SERVER: Record<string, string> = {
     "មានតែឧទាហរណ៍ {n} ប៉ុណ្ណោះដែលរួចរាល់សម្រាប់ប្រើ។ ការបង្វឹកត្រូវការយ៉ាងតិច {min}៖ សូមរក្សាឧទាហរណ៍ឱ្យបានច្រើនជាងនេះ (ឧទាហរណ៍ដែលមិនចូលចិត្ត និងសំណួរសាកល្បង មិនត្រូវបានប្រើសម្រាប់ការបង្វឹកទេ) ឬបង្កើតបន្ថែម។",
   "That file could not be found. It may have been removed already.": "រកមិនឃើញឯកសារនោះទេ។ ប្រហែលជាវាត្រូវបានដកចេញរួចហើយ។",
   "That set of examples could not be found.": "រកមិនឃើញសំណុំឧទាហរណ៍នោះទេ។",
+  "Examples are being made for this set right now. Wait until they are finished, then delete it.":
+    "ឧទាហរណ៍កំពុងត្រូវបានបង្កើតសម្រាប់សំណុំនេះឥឡូវនេះ។ សូមរង់ចាំរហូតដល់វារួចរាល់ បន្ទាប់មកលុបវា។",
   "The app's background worker isn't reachable right now. Wait a minute and try again.":
     "មិនអាចទាក់ទងកម្មវិធីធ្វើការនៅពីក្រោយបានទេពេលនេះ។ សូមរង់ចាំមួយនាទី ហើយព្យាយាមម្តងទៀត។",
   "This works once the examples are made and ready to check.": "វាដំណើរការនៅពេលឧទាហរណ៍ត្រូវបានបង្កើត និងរួចរាល់សម្រាប់ពិនិត្យ។",
@@ -154,8 +156,8 @@ export const KM_BUILDS: Record<string, string> = {
   "Make examples": "បង្កើតឧទាហរណ៍",
   "Make examples ({usd})": "បង្កើតឧទាហរណ៍ ({usd})",
   "Make about {n} examples?": "បង្កើតឧទាហរណ៍ប្រហែល {n}?",
-  "This costs about {usd} (at most about {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.":
-    "វាចំណាយប្រហែល {usd} (ច្រើនបំផុតប្រហែល {high}) ហើយចំណាយពេល{time}។ វាកាត់ចេញពីថវិកាប្រចាំខែរបស់អ្នក ហើយឈប់មុនពេលលើសវា។",
+  "This costs about {usd} (at most {high}) and takes {time}. It comes out of your monthly budget, and stops before going over it.":
+    "វាចំណាយប្រហែល {usd} (ច្រើនបំផុត {high}) ហើយចំណាយពេល{time}។ វាកាត់ចេញពីថវិកាប្រចាំខែរបស់អ្នក ហើយឈប់មុនពេលលើសវា។",
   "Making examples could not start. Please try again.": "មិនអាចចាប់ផ្តើមបង្កើតឧទាហរណ៍បានទេ។ សូមព្យាយាមម្តងទៀត។",
 
   // Progress and result
@@ -180,9 +182,18 @@ export const KM_BUILDS: Record<string, string> = {
   "The AI provider did not accept the saved key. Ask your admin to check it in Settings.":
     "អ្នកផ្តល់សេវា AI មិនទទួលយកសោដែលបានរក្សាទុកទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យវានៅក្នុងការកំណត់។",
   "The AI provider is busy right now. Try again in a few minutes.": "អ្នកផ្តល់សេវា AI រវល់ពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
+  "The AI provider did not accept the model name. Ask your admin to check the model in Settings.":
+    "អ្នកផ្តល់សេវា AI មិនទទួលយកឈ្មោះម៉ូដែលទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យម៉ូដែលនៅក្នុងការកំណត់។",
+  "The AI provider can't be reached right now. Try again in a few minutes.":
+    "មិនអាចទាក់ទងអ្នកផ្តល់សេវា AI បានទេពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
   "The AI provider declined to write examples from some of this text.": "អ្នកផ្តល់សេវា AI បានបដិសេធមិនសរសេរឧទាហរណ៍ពីអត្ថបទមួយចំនួននេះ។",
+  "Ask your admin to enter this AI model's price in Settings before making examples.":
+    "សូមឱ្យអ្នកគ្រប់គ្រងបញ្ចូលតម្លៃរបស់ម៉ូដែល AI នេះនៅក្នុងការកំណត់ មុនពេលបង្កើតឧទាហរណ៍។",
   "Making these examples would go over your monthly budget. Ask your admin to raise it.":
     "ការបង្កើតឧទាហរណ៍ទាំងនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមឱ្យអ្នកគ្រប់គ្រងបង្កើនវា។",
+  "Making examples stopped before it was finished. Try again.": "ការបង្កើតឧទាហរណ៍បានឈប់មុនពេលបញ្ចប់។ សូមព្យាយាមម្តងទៀត។",
+  "Making examples stopped at the price shown before enough examples were made. Try again with fewer examples.":
+    "ការបង្កើតឧទាហរណ៍បានឈប់នៅតម្លៃដែលបានបង្ហាញ មុនពេលបង្កើតឧទាហរណ៍បានគ្រប់គ្រាន់។ សូមព្យាយាមម្តងទៀតជាមួយឧទាហរណ៍តិចជាងនេះ។",
   "No examples could be made from these files. Try adding more files with more text.":
     "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
   "Something went wrong while making examples. Try again; nothing more will be charged.":
