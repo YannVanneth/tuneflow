@@ -16,5 +16,7 @@ def get_engine(name: str) -> Engine:
 
         return UnslothEngine()
     if name == "axolotl":
-        raise RunnerError("unsupported_config", "the axolotl engine is not available yet")
+        from tuneflow_runner.engines.axolotl_engine import AxolotlEngine
+
+        return AxolotlEngine()
     raise RunnerError("unsupported_config", f"unknown training engine {name!r}")
