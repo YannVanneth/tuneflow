@@ -25,7 +25,7 @@ from tuneflow_runner.engines.trl_engine import (
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
 
-UNSLOTH_OBJECTIVES = ("sft", "dpo", "orpo")
+UNSLOTH_OBJECTIVES = mapping.SUPPORTED_OBJECTIVES
 # Unsloth wants module names; these are every linear layer of the Llama-style models it supports.
 ALL_LINEAR_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
@@ -40,30 +40,40 @@ class UnslothEngine:
     name = "unsloth"
 
     def supports(self, spec: JobSpec) -> str | None:
+        objective = spec.method.objective
+        if objective == "grpo":
+            return mapping.GRPO_UNSUPPORTED_REASON
         if not cuda_available():
             return "Unsloth needs a GPU"
         if not unsloth_installed():
             return "Unsloth is not installed on this machine"
-        objective = spec.method.objective
         if objective not in UNSLOTH_OBJECTIVES:
             return f"the Unsloth engine cannot train the {objective} objective yet"
-        if spec.method.type not in ("lora", "qlora") or spec.method.lora is None:
-            return f"the Unsloth engine trains LoRA or QLoRA adapters, not {spec.method.type}"
+        if spec.method.type not in ("lora", "qlora", "dora") or spec.method.lora is None:
+            return f"the Unsloth engine trains LoRA, QLoRA or DoRA adapters, not {spec.method.type}"
         return data_mismatch(spec)
 
     def train(self, ctx: RunContext) -> None:
+        spec = ctx.spec
+        objective = spec.method.objective
+        mapping.validate_objective(objective)
+
         unsloth = importlib.import_module("unsloth")  # before trl, so Unsloth can patch it
 
         from tuneflow_runner.engines.callbacks import MetricsCallback
 
-        spec = ctx.spec
-        objective = spec.method.objective
         lora = mapping.lora_config(spec)
         if lora is None:
             raise RunnerError("unsupported_config", "the Unsloth engine needs adapter settings")
         targets = lora["target_modules"]
         if targets == mapping.ALL_LINEAR:
             targets = list(ALL_LINEAR_MODULES)
+
+        if mapping.dora_fell_back_from_4bit(spec):
+            ctx.reporter.log(
+                "DoRA cannot use 4-bit loading; falling back to 16-bit.",
+                level="warning",
+            )
 
         flm = unsloth.FastLanguageModel
         model, tokenizer = flm.from_pretrained(
@@ -72,18 +82,20 @@ class UnslothEngine:
             load_in_4bit=mapping.load_in_4bit(spec),
             dtype=None,
         )
-        model = flm.get_peft_model(
-            model,
-            r=lora["r"],
-            lora_alpha=lora["lora_alpha"],
-            lora_dropout=lora["lora_dropout"],
-            target_modules=targets,
-            bias="none",
-            use_gradient_checkpointing="unsloth",
-            random_state=spec.train.seed,
-            max_seq_length=spec.model.max_seq_len,
-        )
-        if objective in ("dpo", "orpo"):
+        peft_kwargs = {
+            "r": lora["r"],
+            "lora_alpha": lora["lora_alpha"],
+            "lora_dropout": lora["lora_dropout"],
+            "target_modules": targets,
+            "bias": "none",
+            "use_gradient_checkpointing": "unsloth",
+            "random_state": spec.train.seed,
+            "max_seq_length": spec.model.max_seq_len,
+        }
+        if lora["use_dora"]:
+            peft_kwargs["use_dora"] = True
+        model = flm.get_peft_model(model, **peft_kwargs)
+        if objective in mapping.PREFERENCE_OBJECTIVES:
             unsloth.PatchDPOTrainer()
 
         train_ds, eval_ds = load_datasets(ctx.dataset, objective)
