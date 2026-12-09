@@ -104,3 +104,67 @@ def test_estimate_endpoint_plain_400_when_vast_not_connected(client):
     r = client.post("/api/runs/estimate", json={"dataset_id": ds, "model_id": "qwen-2.5-7b"})
     assert r.status_code == 400
     assert "Vast.ai" in r.json()["detail"]
+
+
+@pytest.mark.parametrize(("model_id", "effort"), [("llama-3.2-3b", "standard"), ("qwen-2.5-14b", "thorough")])
+def test_rented_run_stores_the_estimate_the_person_saw(client, vast, model_id, effort):
+    """The lifecycle prices with the same estimator as POST /api/runs/estimate: same GPU, hours and dollars."""
+    import asyncio
+
+    from tuneflow_api.models import Run
+    from tuneflow_api.runs import lifecycle
+    from tuneflow_api.runs.schemas import Estimate
+
+    vast.offers = [make_offer(1, "RTX 3090", 24, 0.30), make_offer(2, "RTX 4090", 24, 0.40),
+                   make_offer(3, "A100 SXM4", 80, 1.20), make_offer(4, "RTX 3060", 12, 0.08)]
+    create_admin(client)
+    ds = add_dataset(client.app, admin_email(client))
+    r = client.post("/api/runs/estimate", json={"dataset_id": ds, "model_id": model_id, "effort": effort})
+    assert r.status_code == 200, r.text
+    seen = Estimate.model_validate(r.json())
+
+    db = client.app.state.session_factory()
+    user = db.query(User).filter_by(email=admin_email(client)).one()
+    db.add(Run(id="run_same", user_id=user.id, name="Bot", dataset_id=ds, model_id=model_id, effort=effort,
+               status="queued", cost_cap_usd=5.0))
+    db.commit()
+    asyncio.run(lifecycle.start_run(db, vast, "run_same", public_url="https://tf.example.com", image="img",
+                                    hmac_key="k", team_cap_usd=5.0))
+    db.expire_all()
+    run = db.get(Run, "run_same")
+    assert run.status == "booting", run.failure_detail
+    assert Estimate.model_validate_json(run.estimate_json) == seen
+    assert (run.gpu_name, run.dph_usd) == (seen.gpu_name, seen.dph_usd)
+    db.close()
+
+
+def test_lifecycle_rents_nothing_whose_worst_case_is_over_the_cap(client, vast):
+    """The usd_high check before renting is the estimator's: an offer the estimate would flag is never rented."""
+    import asyncio
+
+    from tuneflow_api.estimator import expected_hours, training_plan
+    from tuneflow_api.estimator.catalog import get_model
+    from tuneflow_api.estimator.estimate import usd_high
+    from tuneflow_api.models import Run
+    from tuneflow_api.runs import lifecycle
+
+    create_admin(client)
+    ds = add_dataset(client.app, admin_email(client))
+    model = get_model("qwen-2.5-7b")
+    offer = make_offer(9, "RTX 4090", 24, 0.40)
+    vast.offers = [offer]
+    plan = training_plan(model, 800, 400_000, "standard")
+    high = usd_high(offer.dph_usd * expected_hours(offer, model, 400_000, plan.epochs), offer.dph_usd)
+    db = client.app.state.session_factory()
+    user = db.query(User).filter_by(email=admin_email(client)).one()
+    for rid, cap in (("run_low", round(high - 0.02, 2)), ("run_ok", round(high + 0.02, 2))):
+        db.add(Run(id=rid, user_id=user.id, name="Bot", dataset_id=ds, model_id="qwen-2.5-7b", effort="standard",
+                   status="queued", cost_cap_usd=cap))
+        db.commit()
+        asyncio.run(lifecycle.start_run(db, vast, rid, public_url="https://tf.example.com", image="img",
+                                        hmac_key="k", team_cap_usd=5.0))
+    db.expire_all()
+    assert db.get(Run, "run_low").failure_code == "no_gpu_available"
+    assert db.get(Run, "run_ok").status == "booting"
+    assert len(vast.created) == 1
+    db.close()

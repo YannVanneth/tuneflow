@@ -27,7 +27,7 @@ wait_for() { # wait_for <seconds> <grep pattern>
 
 echo "== zero env config"
 if docker compose config | grep -E 'env_file|\$\{'; then fail "compose uses env_file or \${VAR}"; fi
-if grep -nE 'env_file|\$\{' docker-compose.yml; then fail "docker-compose.yml uses env_file or \${VAR}"; fi
+if grep -nE 'env_file|\$\{' docker-compose.yml docker-compose.demo.yml; then fail "a compose file uses env_file or \${VAR}"; fi
 if ls -a | grep -x .env; then fail "a .env file exists"; fi
 
 echo "== docker compose up -d --build"

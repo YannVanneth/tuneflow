@@ -18,11 +18,13 @@ from tuneflow_api.core import config
 from tuneflow_api.core.instance_key import load_or_create_instance_keys
 from tuneflow_api.db import Base, make_session_factory
 from tuneflow_api.models import Run
+from tuneflow_api.providers.vast.demo import DemoVast
 from tuneflow_api.providers.vast.factory import get_vast_client
 from tuneflow_api.runs import lifecycle
 from tuneflow_api.settings_service import SettingsService
 
 log = logging.getLogger(__name__)
+_DEMO_VAST = DemoVast()
 
 
 async def startup(ctx: dict) -> None:
@@ -58,7 +60,11 @@ async def _session(ctx: dict):
 
 @asynccontextmanager
 async def _vast(ctx: dict, settings: SettingsService):
-    """The Vast client for the saved key, or None when Vast is not connected."""
+    """The Vast client for the saved key, or None when Vast is not connected. In GPU demo mode, the pretend
+    Vast.ai: the API runs demo jobs itself (runs/demo.py), so the worker's crons only watch demo machines."""
+    if config.DEMO_GPU:
+        yield _DEMO_VAST
+        return
     key = settings.get("vast.api_key")
     if not key:
         yield None

@@ -30,8 +30,8 @@ def compile_jobspec(
     hf_token_env: str | None = None,
     gguf_quant: str = "q4_k_m",
 ) -> JobSpec:
-    """A validated JobSpec. `token` only goes into the data URL; the callback token travels in the
-    environment variable named by callback.token_env."""
+    """A validated JobSpec. `token` is the run's *data* token and only goes into the data URL; the
+    events token travels in the environment variable named by callback.token_env."""
     outputs = []
     if run.hf_repo:
         if not hf_token_env:

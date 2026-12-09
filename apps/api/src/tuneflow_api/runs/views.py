@@ -84,5 +84,9 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
     )
 
 
-def event_out(row: RunEvent) -> RunEventOut:
-    return RunEventOut(seq=row.seq, ts=row.ts, kind=row.kind, data=json.loads(row.data_json))
+def event_out(row: RunEvent, *, is_admin: bool) -> RunEventOut:
+    """A failure's technical detail is for admins only, as in run_detail."""
+    data = json.loads(row.data_json)
+    if row.kind == "failure" and not is_admin:
+        data.pop("detail", None)
+    return RunEventOut(seq=row.seq, ts=row.ts, kind=row.kind, data=data)

@@ -24,18 +24,23 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from tuneflow_api.estimator import TrainPlan, rank_offers, required_vram_gb, training_plan
+from tuneflow_api.estimator import rank_offers, training_plan
 from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.estimator.estimate import (
+    NoOfferFits,
+    disk_gb,
+    estimate_run,
+    offer_query,
+    offer_usd_high,
+)
 from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunEvent, User
-from tuneflow_api.providers.vast.types import Offer, OfferQuery, VastClient, VastError
+from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
 from tuneflow_api.runs.budget import remaining_budget_usd
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
 from tuneflow_api.runs.schemas import (
     ACTIVE_PHASES,
     FINAL_PHASES,
     STAGE_TO_PHASE,
-    Estimate,
-    ModelCard,
 )
 from tuneflow_api.runs.tokens import run_token
 
@@ -48,7 +53,6 @@ MAX_CREATE_TRIES = 3
 PROVISION_TIMEOUT = timedelta(minutes=10)
 BOOT_TIMEOUT = timedelta(minutes=25)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
-OVERHEAD_HOURS = 0.25  # boot, model download, merge and export
 LIVE_INSTANCE = ("creating", "running", "destroy_failed")
 RENTED_PHASES = frozenset(ACTIVE_PHASES - {"queued", "provisioning"})
 
@@ -101,19 +105,6 @@ def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str
     if run.cost_cap_usd > available_budget_usd(db, user, exclude_run_id=run.id) + 1e-9:
         return "over_monthly_budget"
     return None
-
-
-def estimate_hours(model: ModelCard, n_tokens: int, plan: TrainPlan, offer: Offer | None = None) -> float:
-    """A cautious wall-time guess used to pick and cap the GPU. The estimator task owns the precise
-    estimate shown before starting; this only has to stay on the safe (long) side."""
-    tokens_per_sec = 9000.0 / max(model.size_b, 0.5)  # an RTX 4090-class GPU, QLoRA
-    if offer is not None and offer.dlperf:
-        tokens_per_sec *= max(0.5, min(3.0, offer.dlperf / 60.0))
-    return OVERHEAD_HOURS + (max(n_tokens, 1) * plan.epochs) / tokens_per_sec / 3600.0
-
-
-def usd_high(dph_usd: float, hours: float) -> float:
-    return 1.5 * dph_usd * hours + dph_usd * 0.25
 
 
 def spend_at(run: Run, at: datetime) -> float:
@@ -257,27 +248,36 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
         await fail(db, vast, run, "upload_failed", "no Hugging Face token is saved in Settings")
         return
 
+    # Priced exactly like POST /api/runs/estimate (same query, same estimator), so the GPU, the worst case
+    # checked against the limits and the stored estimate are the ones the person saw before pressing Start.
     plan = training_plan(model, dataset.n_examples, dataset.n_tokens, run.effort)
-    hours = estimate_hours(model, dataset.n_tokens, plan)
-    disk_gb = max(60.0, round(model.size_b * 5 + 40))
-    query = OfferQuery(min_gpu_ram_gb=required_vram_gb(model, run.effort),
-                       max_dph_usd=round(run.cost_cap_usd / hours, 4), min_disk_gb=disk_gb)
+    disk = disk_gb(model)
     try:
-        offers = await vast.search_offers(query)
+        offers = await vast.search_offers(offer_query(model, run.effort, team_cap_usd))
     except VastError as exc:
         await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
         return
+    try:
+        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd)
+    except NoOfferFits as exc:
+        await fail(db, vast, run, "no_gpu_available", str(exc))
+        return
+    run.estimate_json = estimate.model_dump_json()
+    db.commit()
     budget = min(run.cost_cap_usd, available_budget_usd(db, user, exclude_run_id=run.id))
     candidates = [
-        o for o in rank_offers(offers, model, dataset.n_tokens, run.effort)
-        if usd_high(o.dph_usd, estimate_hours(model, dataset.n_tokens, plan, o)) <= budget
+        o for o in rank_offers(offers, model, dataset.n_tokens, run.effort, epochs=plan.epochs)
+        if offer_usd_high(o, model, dataset.n_tokens, plan.epochs) <= budget + 1e-9
     ]
     if not candidates:
-        await fail(db, vast, run, "no_gpu_available", f"{len(offers)} offers found, none fits ${budget:.2f}")
+        await fail(db, vast, run, "no_gpu_available",
+                   f"{len(offers)} offers found; the cheapest could cost up to ${estimate.usd_high:.2f}, "
+                   f"more than ${budget:.2f}")
         return
 
-    token = run_token(hmac_key, run.id)
-    spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url, token=token,
+    token = run_token(hmac_key, run.id, "events")
+    spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url,
+                           token=run_token(hmac_key, run.id, "data"),
                            hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=gguf_quant)
     spec_json = spec.model_dump_json()
     env = {JOBSPEC_ENV: base64.b64encode(spec_json.encode()).decode(), CALLBACK_TOKEN_ENV: token}
@@ -293,7 +293,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             finalize(db, run, "cancelled")
             return
         try:
-            vast_id = await vast.create_instance(offer.id, image=image, env=env, disk_gb=disk_gb,
+            vast_id = await vast.create_instance(offer.id, image=image, env=env, disk_gb=disk,
                                                  label=label_for(run.id), onstart=ONSTART)
         except VastError as exc:
             tried.append(f"offer {offer.id}: {exc.code}")
@@ -302,29 +302,17 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
             await _destroy_by_label(vast, run.id)
             return
-        await _record_rental(db, vast, run, offer, vast_id, model, dataset, plan)
+        await _record_rental(db, vast, run, offer, vast_id)
         return
 
     await fail(db, vast, run, "no_gpu_available", "; ".join(tried))
     await _destroy_by_label(vast, run.id)
 
 
-async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int, model: ModelCard,
-                         dataset: Dataset, plan: TrainPlan) -> None:
+async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int) -> None:
     now = _now()
-    hours = estimate_hours(model, dataset.n_tokens, plan, offer)
-    usd = offer.dph_usd * hours
-    estimate = Estimate(
-        gpu_name=offer.gpu_name, dph_usd=offer.dph_usd, hours=round(hours, 2), usd=round(usd, 2),
-        usd_high=round(usd_high(offer.dph_usd, hours), 2),
-        explanations=[(f"Rented a {offer.gpu_name} with {offer.gpu_ram_gb:g} GB of memory for "
-                       f"${offer.dph_usd:.2f} an hour, the cheapest machine that fits.")],
-        fits_run_cap=True, remaining_budget_usd=0.0, fits_monthly_budget=True,
-    )
     db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label_for(run.id), status="running",
                     dph_usd=offer.dph_usd, created_at=now))
-    if not run.estimate_json:
-        run.estimate_json = estimate.model_dump_json()
     run.gpu_name, run.dph_usd = offer.gpu_name, offer.dph_usd
     run.started_at, run.last_heartbeat_at = now, now
     db.commit()

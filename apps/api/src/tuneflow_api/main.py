@@ -35,7 +35,17 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
         from tuneflow_api import models  # noqa: F401  (register tables)
 
         Base.metadata.create_all(app.state.session_factory.kw["bind"])
-        yield
+        if config.DEMO_GPU:  # never on by default: see runs/demo.py
+            from tuneflow_api.runs.demo import DemoGpu
+
+            app.state.demo = DemoGpu(app)
+            app.state.demo.start()
+        try:
+            yield
+        finally:
+            if getattr(app.state, "demo", None) is not None:
+                await app.state.demo.stop()
+                del app.state.demo
 
     app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan, root_path="")
     install_error_handlers(app)

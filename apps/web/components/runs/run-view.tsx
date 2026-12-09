@@ -21,7 +21,9 @@ import { LinkButton, SpendMeter, StatusBadge } from "./bits";
 import { etaInWords, fileSize, isFinal, money } from "./format";
 import { LossChart } from "./loss-chart";
 import { PhaseTimeline } from "./phase-timeline";
+import { DemoBanner } from "./demo-banner";
 import { useRun } from "./use-run";
+import { useRunLimits } from "./use-run-limits";
 
 const enter = { initial: { opacity: 0, y: 14, scale: 0.98 }, animate: { opacity: 1, y: 0, scale: 1 } };
 
@@ -195,7 +197,8 @@ function EndedCard({ run }: { run: RunDetail }) {
   );
 }
 
-function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "error" | "muted" } | null {
+/** One line of the technical log. `data` is the runner event as the API stores it (events.schema.json). */
+export function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "error" | "muted" } | null {
   const d = e.data as Record<string, unknown>;
   switch (e.kind) {
     case "log": {
@@ -203,8 +206,8 @@ function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "err
       return { text: String(d.line ?? ""), tone: level === "error" ? "error" : level === "warning" ? "warn" : "info" };
     }
     case "status": return { text: `→ ${String(d.status ?? "")}${d.message ? `: ${String(d.message)}` : ""}`, tone: "muted" };
-    case "failure": return { text: `${String(d.code ?? "failure")}: ${String(d.message ?? "")}`, tone: "error" };
-    case "artifact": return { text: `artifact ${String(d.kind ?? "")} ${String(d.uri ?? "")}`, tone: "muted" };
+    case "failure": return { text: [String(d.code ?? "failure"), d.detail ? String(d.detail) : ""].filter(Boolean).join(": "), tone: "error" };
+    case "artifact": return { text: `artifact ${String(d.artifact_kind ?? "")} ${String(d.uri ?? "")}`, tone: "muted" };
     default: return null;
   }
 }
@@ -277,6 +280,7 @@ export function RunView({ id }: { id: string }) {
   const { user } = useSession();
   const still = useReducedMotion();
   const { run, events, error, replace } = useRun(id);
+  const limits = useRunLimits();
 
   if (!run) {
     return (
@@ -301,6 +305,7 @@ export function RunView({ id }: { id: string }) {
           <StatusBadge status={run.status} />
         </div>
         <p className="text-sm text-neutral-500">{subtitle}</p>
+        <DemoBanner on={limits?.demo_gpu} />
         {error && (
           <p role="status" className="flex items-center gap-2 text-xs text-amber-700">
             <IconWifiOff className="size-3.5" />{t("Can't reach the server right now. Trying again…")}

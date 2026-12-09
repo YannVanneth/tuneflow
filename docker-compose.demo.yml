@@ -1,0 +1,13 @@
+# GPU demo mode: try the whole training flow with no Vast.ai account. No real GPU is rented and nothing is
+# charged; a simulated machine reports progress for about 3 minutes.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+#
+# Literal values only, like docker-compose.yml: no env-file key, no variable interpolation.
+services:
+  api:
+    environment:
+      TUNEFLOW_DEMO_GPU: "1"
+  worker:
+    environment:
+      TUNEFLOW_DEMO_GPU: "1"
