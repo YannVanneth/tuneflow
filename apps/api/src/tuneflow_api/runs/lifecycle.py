@@ -47,6 +47,7 @@ from tuneflow_api.models import (
     RunSettings,
     User,
 )
+from tuneflow_api.notify.queue import enqueue_notify
 from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
 from tuneflow_api.runs.budget import available_budget_usd, reserved_usd  # noqa: F401 (re-exported)
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
@@ -169,6 +170,11 @@ def finalize(db: Session, run: Run, status: str, code: str | None = None, detail
     db.refresh(run)
     if changed:
         log.info("run %s ended: %s %s", run.id, status, code or "")
+        if status in ("ready", "failed"):
+            try:
+                enqueue_notify(run.id)
+            except Exception as exc:  # noqa: BLE001 - finalize must never fail because of a notification
+                log.warning("could not schedule notification for %s: %s", run.id, exc)
     return bool(changed)
 
 

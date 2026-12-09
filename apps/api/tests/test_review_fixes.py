@@ -195,6 +195,9 @@ SIGNED_IN |= {(m, "/api/workflows" + p) for m, p in [
     ("POST", "/{workflow_id}/check"), ("POST", "/{workflow_id}/start"),
     # The AI helper (ownership: test_workflows_assistant.py).
     ("POST", "/draft"), ("POST", "/{workflow_id}/assistant")]}
+# M6 notifications: each signed-in person manages their own notification preferences.
+SIGNED_IN |= {("GET", "/api/me/notifications"), ("PUT", "/api/me/notifications"),
+              ("POST", "/api/me/notifications/test")}
 
 
 def _routes(app):

@@ -118,10 +118,33 @@ def test_huggingface(v: dict[str, Any]) -> dict:
     return _fail("Enter the OAuth app details or paste a write token.")
 
 
+def test_telegram(v: dict[str, Any]) -> dict:
+    token = (v.get("bot_token") or "").strip()
+    if not token:
+        return _fail("Paste the Telegram bot token from @BotFather.")
+    try:
+        r = httpx.get(f"https://api.telegram.org/bot{token}/getMe", timeout=TIMEOUT)
+    except httpx.HTTPError:
+        return _fail("Could not reach Telegram. Check your internet connection.")
+    if r.status_code in (401, 404):
+        return _fail("Telegram did not accept this bot token. Check it in @BotFather and try again.")
+    if r.status_code != 200:
+        return _fail("Telegram answered with an error. Try again in a minute.")
+    try:
+        data = r.json()
+        username = (data.get("result") or {}).get("username")
+    except (ValueError, AttributeError):
+        username = None
+    if username:
+        return {"ok": True, "message": f"Connected to Telegram bot @{username}."}
+    return {"ok": True, "message": "Connected to Telegram."}
+
+
 TESTERS = {
     "vast": test_vast,
     "llm": test_llm,
     "public_url": test_public_url,
     "google": test_google,
     "huggingface": test_huggingface,
+    "telegram": test_telegram,
 }

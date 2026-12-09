@@ -4,6 +4,7 @@ import { KM_AUTOPILOT } from "./km-autopilot";
 import { KM_BUILDS } from "./km-builds";
 import { KM_CANVAS } from "./km-canvas";
 import { KM_NEW_RUN } from "./km-new-run";
+import { KM_NOTIFY } from "./km-notify";
 import { KM_PROJECTS } from "./km-projects";
 import { KM_REVIEW } from "./km-review";
 import { KM_RUNS } from "./km-runs";
@@ -17,6 +18,7 @@ export const KM: Record<string, string> = {
   ...KM_PROJECTS,
   ...KM_AUTOPILOT,
   ...KM_ASSISTANT,
+  ...KM_NOTIFY,
   Settings: "ការកំណត់",
   Projects: "គម្រោង",
   Runs: "ការបង្វឹក",

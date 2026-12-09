@@ -263,3 +263,18 @@ class RunSettings(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
     choices_json: Mapped[str] = mapped_column(Text)
     decision_json: Mapped[str] = mapped_column(Text)  # autopilot.Decision
+
+
+# --- M6: "Tell me when done" notifications ----------------------------------------------------------------
+
+
+class NotifyPref(Base):
+    """How one person wants to hear that a training finished or failed. Target is stored only as Fernet ciphertext."""
+
+    __tablename__ = "notify_prefs"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(20), default="none")  # none | discord | telegram | webhook
+    target_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    on_done: Mapped[bool] = mapped_column(Boolean, default=True)
+    on_failed: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
