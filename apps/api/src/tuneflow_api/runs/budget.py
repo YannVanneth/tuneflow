@@ -76,10 +76,14 @@ def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None
     held = 0.0
     for build_id, usd, since in holds:
         # Only what this try has spent since its hold began; earlier tries' spend is already counted as spent.
-        spent = db.scalar(select(func.coalesce(func.sum(LlmSpend.usd), 0.0)).where(
-            LlmSpend.build_id == build_id, LlmSpend.created_at >= since))
-        held += max(0.0, usd - float(spent or 0.0))
+        held += max(0.0, usd - build_spent_since(db, build_id, since))
     return runs + held
+
+
+def build_spent_since(db: Session, build_id: str, since: datetime) -> float:
+    """AI spend on one build since `since` (from the ledger)."""
+    return float(db.scalar(select(func.coalesce(func.sum(LlmSpend.usd), 0.0)).where(
+        LlmSpend.build_id == build_id, LlmSpend.created_at >= since)) or 0.0)
 
 
 def hold_for_build(db: Session, build: DatasetBuild, usd: float) -> None:

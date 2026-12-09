@@ -10,6 +10,8 @@
 - At the end: with at least 10 examples, some are held out as test questions and the build goes to
   `reviewing`; otherwise it goes to `failed` with a plain sentence. The spend is kept either way, and the
   build's hold on the monthly budget is released.
+- A run is safe to repeat: pieces that already have examples are skipped, and what this try already spent
+  (the llm_spend ledger since its budget hold began) counts toward the cap from the start.
 - If the job is cancelled (arq's timeout, a worker shutdown) or stops making progress (the worker's
   end_stuck_builds cron), the build ends the same way, with `gen_interrupted` when too few were made.
 """
@@ -31,8 +33,14 @@ from tuneflow_api.builds.estimate import CONCURRENCY, GenPlan
 from tuneflow_api.builds.prompts import GeneratedExamples, system_prompt, user_prompt, valid_example
 from tuneflow_api.builds.quality import DuplicateIndex, check_example
 from tuneflow_api.llm.types import LlmClient, LlmError
-from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild
-from tuneflow_api.runs.budget import record_llm_spend, release_hold
+from tuneflow_api.models import (
+    BuildBudgetHold,
+    BuildChunk,
+    BuildExample,
+    BuildSource,
+    DatasetBuild,
+)
+from tuneflow_api.runs.budget import build_spent_since, record_llm_spend, release_hold
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +136,12 @@ def _exists(db: Session, build_id: str) -> bool:
     return db.scalar(select(DatasetBuild.id).where(DatasetBuild.id == build_id)) is not None
 
 
+def _spent_this_try(db: Session, build_id: str) -> float:
+    """What this try has already paid: the ledger since its budget hold began (0 with no hold)."""
+    since = db.scalar(select(BuildBudgetHold.created_at).where(BuildBudgetHold.build_id == build_id))
+    return 0.0 if since is None else build_spent_since(db, build_id, since)
+
+
 def _still_generating(db: Session, build_id: str) -> bool:
     """False once the build is gone or was ended by someone else (the stuck-build cron)."""
     return db.scalar(select(DatasetBuild.status).where(DatasetBuild.id == build_id)) == "generating"
@@ -175,15 +189,18 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
     chunks = {c.id: c for c in db.scalars(select(BuildChunk).where(BuildChunk.build_id == build_id,
                                                                     BuildChunk.id.in_(plan.chunk_ids)))}
     names = dict(db.execute(select(BuildSource.id, BuildSource.name).where(BuildSource.build_id == build_id)).all())
-    order = [cid for cid in plan.chunk_ids if cid in chunks]
+    planned = [cid for cid in plan.chunk_ids if cid in chunks]
+    made_from = set(db.scalars(select(BuildExample.chunk_id).where(BuildExample.build_id == build_id,
+                                                                   BuildExample.chunk_id.in_(planned))))
+    order = [cid for cid in planned if cid not in made_from]  # a re-run never pays for a piece twice
     seen = DuplicateIndex()
     for e in db.scalars(select(BuildExample).where(BuildExample.build_id == build_id,
                                                    BuildExample.deleted.is_(False))):
         seen.add(e.id, json.loads(e.messages_json))
     system = system_prompt(b.goal)
-    st = _State()
+    st = _State(spent=_spent_this_try(db, build_id), done=len(planned) - len(order))
     sem = asyncio.Semaphore(CONCURRENCY)
-    b.progress = 0.0
+    b.progress = round(st.done / max(1, len(planned)), 4)
     b.updated_at = datetime.now(UTC)  # the stuck-build clock starts now, not when the job was queued
     db.commit()
 
@@ -193,7 +210,7 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
         st.done += 1
         b.gen_cost_usd = (b.gen_cost_usd or 0.0) + cost
         record_llm_spend(db, user_id, build_id, cost)
-        b.progress = round(st.done / max(1, len(order)), 4)
+        b.progress = round(st.done / max(1, len(planned)), 4)
         db.commit()
 
     async def one(cid: int) -> None:

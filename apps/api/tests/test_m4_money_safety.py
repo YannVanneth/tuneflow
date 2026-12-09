@@ -265,3 +265,54 @@ def test_c1_holds_count_only_while_generating_and_only_what_is_left(app, client,
     db.commit()
     assert reserved_usd(db, member) == pytest.approx(1.5)
     db.close()
+
+
+# --- I3: a re-run must not pay twice or go past the cap -------------------------------------------------
+
+
+class FixedCost(FakeLlm):
+    """Every call costs the same known amount."""
+
+    def __init__(self, usd: float):
+        super().__init__(demo_responder)
+        self.usd = usd
+
+    async def generate_json(self, *, system, user, schema, max_tokens=8000):
+        from tuneflow_api.llm.types import LlmResult
+
+        r = await super().generate_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
+        return LlmResult(r.parsed, r.input_tokens, r.output_tokens, self.usd)
+
+
+def test_i3_generation_job_runs_only_once(app):
+    from tuneflow_api import worker
+
+    jobs = {getattr(f, "name", None): f for f in worker.WorkerSettings.functions}
+    assert jobs["generate_build"].max_tries == 1
+
+
+def test_i3_a_rerun_skips_pieces_already_made_and_counts_what_was_spent(app, client, member):
+    from tuneflow_api.builds import generate
+    from tuneflow_api.models import BuildExample
+
+    plan = ready_to_generate(app, member, n_sources=2, chunks_per_source=3)
+    plan.cap_usd = 0.05
+    plan.call_high_usd = dict.fromkeys(plan.chunk_ids, 0.01)
+    # A first run made the first two pieces' examples and paid 0.02, then the worker died without a trace.
+    db = session(app)
+    for cid in plan.chunk_ids[:2]:
+        add_examples(db, "bld_test", 5, chunk_id=cid)
+    db.add_all([LlmSpend(user_id=member, build_id="bld_test", usd=0.01) for _ in range(2)])
+    db.commit()
+    db.close()
+
+    llm = FixedCost(0.008)
+    asyncio.run(generate.run_build(app.state.session_factory, "bld_test", llm, plan))
+    # 0.02 already spent: 3 more calls fit under the 0.05 cap (0.02 + 3 x 0.008 + 0.01 > 0.05 stops the 4th).
+    assert len(llm.requests) == 3
+    db = session(app)
+    rows = db.scalars(select(BuildExample).where(BuildExample.build_id == "bld_test")).all()
+    assert {r.chunk_id for r in rows[10:]}.isdisjoint(plan.chunk_ids[:2])
+    assert len(rows) == 25
+    assert ledger(app, "bld_test") == pytest.approx(0.044) and ledger(app, "bld_test") <= plan.cap_usd
+    db.close()

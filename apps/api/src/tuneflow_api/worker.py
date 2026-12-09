@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 _DEMO_VAST = DemoVast()
 # Longer than the biggest plan takes (5000 examples is about 1700 AI calls, 4 at a time, ~30 s each). On
 # the timeout arq cancels the job, and run_build ends the build and frees its hold (builds/generate.py).
+# It runs once (max_tries=1): arq re-queues a job cut off by a restart, which must not pay again. A build
+# left behind is ended by end_stuck_builds; run_build itself also skips what was already made and paid for.
 GENERATE_TIMEOUT_S = 6 * 3600
 # One AI call may take up to 15 minutes (a 300 s timeout, tried 3 times); no saved progress for longer than
 # this means the job is gone.
@@ -176,7 +178,7 @@ async def orphan_sweep(ctx: dict) -> None:
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(config.DEFAULT_REDIS_URL)
-    functions = (start_run, cancel_run, teardown_run, func(generate_build, timeout=GENERATE_TIMEOUT_S))
+    functions = (start_run, cancel_run, teardown_run, func(generate_build, timeout=GENERATE_TIMEOUT_S, max_tries=1))
     cron_jobs = (
         cron(heartbeat, second=0),  # once a minute
         cron(watchdog, second=30, run_at_startup=True),  # once a minute
