@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.builds import generate
 from tuneflow_api.builds.errors import BUILD_ERRORS
-from tuneflow_api.builds.estimate import budget_left_usd, call_usd, make_estimate
+from tuneflow_api.builds.estimate import call_usd, make_estimate
 from tuneflow_api.builds.export import TooFewExamples, export_build
 from tuneflow_api.builds.prompts import (
     GeneratedExamples,
@@ -41,6 +41,7 @@ from tuneflow_api.estimator import count_tokens
 from tuneflow_api.llm.factory import get_llm, llm_price
 from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild, User
+from tuneflow_api.runs.budget import available_budget_usd, hold_for_build
 from tuneflow_api.runs.schemas import DatasetOut
 
 log = logging.getLogger(__name__)
@@ -139,11 +140,16 @@ async def start_generating(build_id: str, body: GenerateRequest, user: CurrentUs
         raise HTTPException(409, BUSY)
     if not _has_text(db, b):
         raise HTTPException(400, NO_TEXT)
+    # No await from the budget check to the commit: on the API's event loop, a second build started at the
+    # same moment checks only after this one's hold is saved, so the two can't both spend the same money.
     est, plan = make_estimate(db, b, _owner(db, b), settings, body.target_examples)
     if not est.fits_monthly_budget:
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     # A retry after a failure starts again from nothing (what it already cost stays counted).
     db.query(BuildExample).filter(BuildExample.build_id == b.id).delete(synchronize_session=False)
+    # Hold the most generation may spend (its cap) plus what this build already cost, since the hold counts
+    # against the build's whole gen_cost_usd.
+    hold_for_build(db, b, plan.cap_usd + (b.gen_cost_usd or 0.0))
     b.status, b.target_examples, b.progress = "generating", est.n_examples, 0.0
     b.error_code = b.error_detail = None
     db.commit()
@@ -264,7 +270,7 @@ async def more_like_this(build_id: str, body: MoreLikeThis, user: CurrentUser, d
                                 source.name if source else None, example, body.n)
     system = system_prompt(b.goal)
     high = call_usd(llm_price(settings), count_tokens(system + user_msg) * 1.5, body.n * MORE_OUT_TOKENS * 2 + 1000)
-    if high > budget_left_usd(db, _owner(db, b)):
+    if high > available_budget_usd(db, _owner(db, b)):
         raise HTTPException(400, BUILD_ERRORS["over_monthly_budget"])
     try:
         result = await llm.generate_json(system=system, user=user_msg, schema=GeneratedExamples,

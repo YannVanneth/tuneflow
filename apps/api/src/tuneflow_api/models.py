@@ -162,6 +162,18 @@ class DatasetBuild(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
+class BuildBudgetHold(Base):
+    """Money held back from the monthly budget while a build's examples are being made: its spending cap. It
+    counts only while the build is `generating` (what was really spent is then in gen_cost_usd). A new table
+    rather than a column on dataset_builds, so create_all still covers existing databases."""
+
+    __tablename__ = "build_budget_holds"
+    build_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class BuildSource(Base):
     """One uploaded file or web page of a build."""
 
