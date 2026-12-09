@@ -2,8 +2,16 @@
 
 STAGES holds the real stage functions, one per stage name in `interfaces.STAGES` and in that
 order; tests swap one in with `register_stage(name, fn)` (or use the no-op `_placeholder`).
-A stage whose JobSpec switch is off is skipped. The first failing stage ends the run with one `failure` event and the
-`failed` status, and `run_pipeline` returns the process exit code.
+A stage whose JobSpec switch is off is skipped.
+
+The extras after training (evaluate, compare, merge, export_gguf) are best effort: when one
+fails, a warning is logged, the stage is added to `ctx.skipped`, and the run goes on so the
+trained model is still uploaded. Without a merged model, GGUF export is skipped too and the
+adapter is uploaded alone. The final `succeeded` status names the skipped stages in its
+message ("skipped: merge, export_gguf").
+
+Any other failing stage, or a cancel at any point, ends the run with one `failure` event and
+the `failed` status. `run_pipeline` returns the process exit code.
 """
 
 from __future__ import annotations
@@ -11,7 +19,7 @@ from __future__ import annotations
 import traceback
 from collections.abc import Callable
 
-from tuneflow_runner.failures import classify, exit_code
+from tuneflow_runner.failures import classify, exit_code, is_host_memory_error
 from tuneflow_runner.interfaces import STAGES as STAGE_NAMES
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
@@ -24,6 +32,9 @@ from tuneflow_runner.stages.train import load_and_train
 from tuneflow_runner.stages.upload import upload
 
 StageFn = Callable[[RunContext], None]
+
+# Failing here loses an extra, not the trained model: log, skip and keep going to upload.
+BEST_EFFORT = frozenset({"evaluate", "compare", "merge", "export_gguf"})
 
 
 def _placeholder(ctx: RunContext) -> None:
@@ -77,23 +88,55 @@ def run_pipeline(ctx: RunContext) -> int:
         if not stage_enabled(name, ctx.spec):
             rep.log(f"skipping {name}: turned off in the job spec")
             continue
+        if name == "export_gguf" and "merge" in ctx.skipped:
+            rep.log("Skipping GGUF export: it needs the merged model, and merging failed", "warning")
+            ctx.skipped.append(name)
+            continue
         rep.status(name)
         try:
             fn(ctx)
-        except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - every failure is reported
+        except Exception as exc:  # noqa: BLE001 - every failure is reported
+            if name not in BEST_EFFORT:
+                return _fail(ctx, name, exc)
+            _skip(ctx, name, exc)
+        except KeyboardInterrupt as exc:  # a cancel always ends the run
             return _fail(ctx, name, exc)
-    rep.status("succeeded")
+    message = f"skipped: {', '.join(ctx.skipped)}" if ctx.skipped else ""
+    rep.status("succeeded", message)
     return 0
+
+
+def _detail(stage: str, exc: BaseException) -> str:
+    if isinstance(exc, RunnerError):
+        return f"{stage}: {exc.detail}"
+    return f"{stage}: {type(exc).__name__}: {exc}"
+
+
+def _skip(ctx: RunContext, stage: str, exc: Exception) -> None:
+    """A best-effort stage failed: drop what it half made, warn, and carry on."""
+    match stage:
+        case "merge":
+            ctx.merged_dir = None
+        case "export_gguf":
+            ctx.gguf_files, ctx.modelfile = [], None
+        case "compare":
+            ctx.compare_file = None
+    ctx.skipped.append(stage)
+    # The reporter redacts secrets from both lines.
+    ctx.reporter.log("".join(traceback.format_exception(exc)).rstrip(), level="warning")
+    ctx.reporter.log(
+        f"{stage} could not finish; continuing without it ({_detail(stage, exc)})",
+        level="warning",
+    )
 
 
 def _fail(ctx: RunContext, stage: str, exc: BaseException) -> int:
     code = classify(exc)
     if code == "unknown" and stage == "upload":
         code = "upload_failed"
-    if isinstance(exc, RunnerError):
-        detail = f"{stage}: {exc.detail}"
-    else:
-        detail = f"{stage}: {type(exc).__name__}: {exc}"
+    detail = _detail(stage, exc)
+    if code == "unknown" and is_host_memory_error(exc):
+        detail = f"{stage}: host memory ran out ({type(exc).__name__}: {exc})"
     # The reporter redacts secrets from both the traceback and the detail.
     ctx.reporter.log("".join(traceback.format_exception(exc)).rstrip(), level="error")
     ctx.reporter.failure(code, detail)

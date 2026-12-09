@@ -442,6 +442,14 @@
           "description": "Env var holding the run's HMAC callback token.",
           "type": "string",
           "minLength": 1
+        },
+        "tokens_url": {
+          "description": "API URL that returns fresh output tokens as {\"env\": {NAME: value}}; fetched with the callback token before uploading. Null: no refresh.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       }
     },

@@ -9,7 +9,7 @@ import json
 
 from tuneflow_runner.download import download
 from tuneflow_runner.interfaces import RunContext, RunnerError
-from tuneflow_runner.stages.prepare_data import read_jsonl_objects
+from tuneflow_runner.stages.prepare_data import read_compare_questions
 
 MAX_QUESTIONS = 50  # keeps generation time (and GPU rent) bounded
 
@@ -21,8 +21,11 @@ def compare(ctx: RunContext) -> None:
     if ctx.engine is None:
         raise RunnerError("unknown", "compare ran before a model was trained (no engine)")
 
-    path = download(url, ctx.workdir / "compare" / "questions.jsonl")
-    questions = _read_questions(path)
+    questions = ctx.compare_questions
+    if questions is None:  # prepare_data normally reads and checks them before training
+        questions = read_compare_questions(
+            download(url, ctx.workdir / "compare" / "questions.jsonl")
+        )
     if len(questions) > MAX_QUESTIONS:
         ctx.reporter.log(
             f"Comparing the first {MAX_QUESTIONS} of {len(questions)} questions", level="warning"
@@ -38,7 +41,7 @@ def compare(ctx: RunContext) -> None:
             f"for {len(questions)} questions",
         )
 
-    out = ctx.workdir / "compare" / "compare.json"
+    out = (ctx.workdir / "compare" / "compare.json").resolve()
     rows = [
         {"question": q, "before": b, "after": a}
         for q, b, a in zip(questions, before, after, strict=True)
@@ -49,14 +52,3 @@ def compare(ctx: RunContext) -> None:
         "compare", out.as_uri(), size_bytes=out.stat().st_size, meta={"questions": len(rows)}
     )
 
-
-def _read_questions(path) -> list[str]:
-    questions = []
-    for lineno, obj in read_jsonl_objects(path):
-        q = obj.get("question")
-        if not isinstance(q, str) or not q.strip():
-            raise RunnerError("bad_data", f"questions line {lineno}: missing 'question' text")
-        questions.append(q)
-    if not questions:
-        raise RunnerError("bad_data", "the comparison questions file is empty")
-    return questions

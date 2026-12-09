@@ -94,3 +94,18 @@ def test_cli_run_without_callback_token_fails_plainly(stages, spec_file, tmp_pat
     result = runner.invoke(app, ["run", "--spec", str(spec_file), "--workdir", str(tmp_path)])
     assert result.exit_code == 2
     assert "TF_CALLBACK_TOKEN" in result.output
+
+
+def test_cli_run_resolves_a_relative_workdir(stages, spec_file, tmp_path, monkeypatch):
+    seen = []
+    stages.register_stage("prepare_data", lambda ctx: seen.append(ctx.workdir))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["run", "--spec", str(spec_file), "--local", "--workdir", "w"])
+    assert result.exit_code == 0, result.output
+    assert seen == [tmp_path / "w"]
+    assert seen[0].is_absolute()
+
+
+def test_cli_never_prints_local_variables_on_a_crash():
+    # Rich tracebacks print every local, which can include tokens read from the environment.
+    assert app.pretty_exceptions_enable is False

@@ -291,3 +291,137 @@ def test_unknown_uploader_type():
     with pytest.raises(RunnerError) as exc:
         get_uploader("ftp")
     assert exc.value.code == "unsupported_config"
+
+
+def test_gdrive_error_body_is_redacted_before_it_is_cut(ctx, files, monkeypatch, no_secret_part):
+    token = "ya29." + "DRIVESECRET" * 4
+    monkeypatch.setenv("TF_GDRIVE_TOKEN", token)
+    body = "e" * 290 + token  # the 300-char cut falls inside the token
+    with respx.mock(assert_all_called=False) as router:
+        router.post(DRIVE).mock(return_value=httpx.Response(401, text=body))
+        with pytest.raises(RunnerError) as exc:
+            get_uploader("gdrive").upload(
+                ctx, out(type="gdrive", folder_id="PARENT", token_env="TF_GDRIVE_TOKEN"), files
+            )
+    assert "401" in exc.value.detail
+    no_secret_part(token, exc.value.detail)
+
+
+def _adapter(tmp_path):
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text("{}")
+    return adapter
+
+
+def test_hf_puts_the_adapter_in_a_subfolder_next_to_a_merged_model(
+    ctx, files, monkeypatch, tmp_path
+):
+    """Both at the root would make from_pretrained load base+adapter, not the merged weights."""
+    FakeHfApi.instances = []
+    monkeypatch.setattr(hf_mod, "HfApi", FakeHfApi)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_secret_value")
+    merged = files[0]
+    ctx.merged_dir, ctx.adapter_dir = merged, _adapter(tmp_path)
+
+    get_uploader("hf_hub").upload(
+        ctx, out(type="hf_hub", repo_id="a/b", token_env="TF_HF_TOKEN"), [merged, ctx.adapter_dir]
+    )
+
+    [api] = FakeHfApi.instances
+    folders = {c[1]["folder_path"]: c[1].get("path_in_repo") for c in api.calls[1:]}
+    assert folders[str(merged)] in (None, "", ".")
+    assert folders[str(ctx.adapter_dir)] == "adapter"
+
+
+def test_hf_adapter_only_run_keeps_the_adapter_at_the_root(ctx, monkeypatch, tmp_path):
+    FakeHfApi.instances = []
+    monkeypatch.setattr(hf_mod, "HfApi", FakeHfApi)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_secret_value")
+    ctx.merged_dir, ctx.adapter_dir = None, _adapter(tmp_path)
+
+    get_uploader("hf_hub").upload(
+        ctx, out(type="hf_hub", repo_id="a/b", token_env="TF_HF_TOKEN"), [ctx.adapter_dir]
+    )
+
+    [api] = FakeHfApi.instances
+    assert api.calls[1][1].get("path_in_repo") in (None, "", ".")
+
+
+class ScriptedSession:
+    """A Drive upload session that honours Content-Range, with injected faults."""
+
+    def __init__(self, faults=None, stall=False):
+        self.data = b""
+        self.total = None
+        self.faults = list(faults or [])  # per PUT: None (behave) or an exception/Response
+        self.stall = stall
+        self.puts = []  # Content-Range headers, in order
+
+    def handler(self, request):
+        rng = request.headers["content-range"]
+        self.puts.append(rng)
+        fault = self.faults.pop(0) if self.faults else None
+        if isinstance(fault, Exception):
+            raise fault
+        if isinstance(fault, httpx.Response):
+            return fault
+        spec, total = rng.removeprefix("bytes ").split("/")
+        self.total = int(total)
+        if spec != "*" and not self.stall:
+            start = int(spec.split("-")[0])
+            self.data = self.data[:start] + request.content
+        if len(self.data) >= self.total:
+            return httpx.Response(
+                200, json={"id": "f1", "md5Checksum": hashlib.md5(self.data).hexdigest()}
+            )
+        headers = {"Range": f"bytes=0-{len(self.data) - 1}"} if self.data else {}
+        return httpx.Response(308, headers=headers)
+
+
+def _gdrive_one_file(ctx, tmp_path, session, monkeypatch):
+    monkeypatch.setenv("TF_GDRIVE_TOKEN", "ya29.secret")
+    monkeypatch.setattr(gdrive_mod.time, "sleep", lambda s: None)
+    path = tmp_path / "model.gguf"
+    path.write_bytes(bytes(range(200)))
+    with respx.mock(assert_all_called=False) as router:
+        router.post(DRIVE).mock(return_value=httpx.Response(200, json={"id": "RUN"}))
+        router.post(UPLOAD).mock(
+            return_value=httpx.Response(200, headers={"Location": f"{UPLOAD}?upload_id=s1"})
+        )
+        router.put(url__startswith=UPLOAD).mock(side_effect=session.handler)
+        get_uploader("gdrive").upload(
+            ctx, out(type="gdrive", folder_id="PARENT", token_env="TF_GDRIVE_TOKEN"), [path]
+        )
+    return path
+
+
+def test_gdrive_upload_that_never_advances_fails(ctx, tmp_path, monkeypatch, small_chunks):
+    session = ScriptedSession(stall=True)
+    with pytest.raises(RunnerError) as exc:
+        _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert exc.value.code == "upload_failed"
+    assert "no progress" in exc.value.detail
+    assert len(session.puts) <= gdrive_mod.MAX_STALLED_ROUNDS + 2
+
+
+def test_gdrive_resume_retries_the_status_check(ctx, tmp_path, monkeypatch, small_chunks):
+    boom = httpx.ConnectError("reset")
+    # chunk 1 ok; chunk 2 drops; first status check drops too; second one answers.
+    session = ScriptedSession(faults=[None, boom, boom])
+    path = _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert session.data == path.read_bytes()
+    # Never restarted from byte 0 after the first chunk.
+    assert [p for p in session.puts[1:] if p.startswith("bytes 0-")] == []
+
+
+def test_gdrive_resume_gives_up_when_status_check_keeps_failing(
+    ctx, tmp_path, monkeypatch, small_chunks
+):
+    boom = httpx.ConnectError("reset")
+    session = ScriptedSession(faults=[None] + [boom] * 50)
+    with pytest.raises(RunnerError) as exc:
+        _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert exc.value.code == "upload_failed"
+    assert [p for p in session.puts[1:] if p.startswith("bytes 0-")] == []
+    assert len(session.puts) < 20

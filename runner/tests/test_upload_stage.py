@@ -1,9 +1,17 @@
+import io
+import json
+import os
 from pathlib import Path
+from typing import ClassVar
 
+import httpx
 import pytest
+import respx
 
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
+from tuneflow_runner.redact import Redactor
+from tuneflow_runner.reporter import JsonlReporter
 from tuneflow_runner.stages import upload as upload_mod
 from tuneflow_runner.uploaders import hf_hub as hf_mod
 
@@ -173,3 +181,112 @@ def test_full_finetune_model_uploaded_once(tmp_path):
     ctx.adapter_dir = ctx.merged_dir
     upload_mod.upload(ctx)
     assert [a[1] for a in ctx.reporter.artifacts()] == ["merged", "gguf", "modelfile"]
+
+
+def test_upload_error_is_redacted_before_it_is_cut(tmp_path, monkeypatch, no_secret_part):
+    secret = "cb_" + "CALLBACKSECRET" * 4
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", secret)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_supersecret")
+    limit = upload_mod.MAX_ERROR_CHARS
+
+    class LeakyHfApi(FailingHfApi):
+        def create_repo(self, repo_id, **kwargs):
+            raise Unauthorized("z" * (limit - 30) + secret)
+
+    monkeypatch.setattr(hf_mod, "HfApi", LeakyHfApi)
+    ctx = make_ctx(
+        tmp_path, [{"type": "hf_hub", "repo_id": "a/b", "token_env": "TF_HF_TOKEN"}]
+    )
+    with pytest.raises(RunnerError) as exc:
+        upload_mod.upload(ctx)
+    no_secret_part(secret, exc.value.detail)
+    for event in ctx.reporter.events:
+        no_secret_part(secret, repr(event))
+
+
+# --- I1: refresh short-lived output tokens before uploading -------------------------------
+
+TOKENS_URL = "https://tf.example.com/api/runs/run_export_test/tokens?sig=abc"
+
+
+class RecordingHfApi:
+    tokens: ClassVar[list] = []
+
+    def __init__(self, token=None, **kwargs):
+        RecordingHfApi.tokens.append(token)
+
+    def create_repo(self, repo_id, **kwargs): ...
+
+    def upload_folder(self, **kwargs): ...
+
+    def upload_file(self, **kwargs): ...
+
+
+def refresh_ctx(tmp_path, monkeypatch, tokens_url=TOKENS_URL):
+    monkeypatch.setattr(hf_mod, "HfApi", RecordingHfApi)
+    RecordingHfApi.tokens = []
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", "cb_CALLBACK1")
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_OLDTOKEN1")
+    monkeypatch.setattr(upload_mod.time, "sleep", lambda s: None)
+    ctx = make_ctx(tmp_path, [{"type": "hf_hub", "repo_id": "a/b", "token_env": "TF_HF_TOKEN"}])
+    data = ctx.spec.model_dump(mode="json")
+    data["callback"]["tokens_url"] = tokens_url
+    spec = JobSpec.model_validate(data)
+    buf = io.StringIO()
+    reporter = JsonlReporter(buf, run_id=spec.run_id, redactor=Redactor.from_spec(spec))
+    ctx.spec, ctx.reporter = spec, reporter
+    return ctx, buf
+
+
+@respx.mock
+def test_tokens_are_refreshed_before_upload_and_redacted(tmp_path, monkeypatch):
+    route = respx.get(TOKENS_URL).mock(
+        return_value=httpx.Response(200, json={"env": {"TF_HF_TOKEN": "hf_NEWTOKEN999"}})
+    )
+    ctx, buf = refresh_ctx(tmp_path, monkeypatch)
+
+    upload_mod.upload(ctx)
+    ctx.reporter.log("leak? hf_NEWTOKEN999")
+
+    assert route.call_count == 1
+    assert route.calls[0].request.headers["authorization"] == "Bearer cb_CALLBACK1"
+    assert os.environ["TF_HF_TOKEN"] == "hf_NEWTOKEN999"
+    assert RecordingHfApi.tokens == ["hf_NEWTOKEN999"]
+    assert "hf_NEWTOKEN999" not in buf.getvalue()
+
+
+@respx.mock
+def test_token_refresh_failure_warns_and_still_uploads(tmp_path, monkeypatch):
+    respx.get(TOKENS_URL).mock(return_value=httpx.Response(503))
+    ctx, buf = refresh_ctx(tmp_path, monkeypatch)
+
+    upload_mod.upload(ctx)
+
+    assert RecordingHfApi.tokens == ["hf_OLDTOKEN1"]  # the existing token may still work
+    events = [json.loads(line) for line in buf.getvalue().splitlines()]
+    warnings = [e["line"] for e in events if e["kind"] == "log" and e["level"] == "warning"]
+    assert any("refresh" in w for w in warnings)
+    assert all("sig=abc" not in w for w in warnings)  # the signed query string stays out
+
+
+@respx.mock
+def test_token_refresh_only_sets_variables_the_outputs_name(tmp_path, monkeypatch):
+    monkeypatch.delenv("LD_PRELOAD", raising=False)
+    respx.get(TOKENS_URL).mock(
+        return_value=httpx.Response(
+            200, json={"env": {"TF_HF_TOKEN": "hf_NEWTOKEN999", "LD_PRELOAD": "/tmp/evil.so"}}
+        )
+    )
+    ctx, _ = refresh_ctx(tmp_path, monkeypatch)
+    upload_mod.upload(ctx)
+    assert "LD_PRELOAD" not in os.environ
+    assert os.environ["TF_HF_TOKEN"] == "hf_NEWTOKEN999"
+
+
+def test_no_tokens_url_means_no_refresh(tmp_path, monkeypatch):
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(url__startswith="https://").mock(return_value=httpx.Response(500))
+        ctx, _ = refresh_ctx(tmp_path, monkeypatch, tokens_url=None)
+        upload_mod.upload(ctx)
+    assert route.call_count == 0
+    assert RecordingHfApi.tokens == ["hf_OLDTOKEN1"]

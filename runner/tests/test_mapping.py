@@ -134,3 +134,8 @@ def test_metrics_callback_ignores_logs_without_numbers():
     MetricsCallback(reporter, total_steps=4).on_log(None, _State(1, 4), None, logs={"note": "x"})
     _, values = reporter.metrics[-1]
     assert values == {"progress": 0.25}
+
+
+def test_step_checkpoints_are_capped_so_the_disk_does_not_fill(tmp_path):
+    args = mapping.training_args(make_spec(train__save_every_steps=10), tmp_path)
+    assert args["save_total_limit"] == 2

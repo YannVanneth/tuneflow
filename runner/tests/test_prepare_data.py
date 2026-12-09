@@ -50,6 +50,7 @@ class ExplodingEngine:
 def make_ctx(tmp_path, data_file: Path, fmt: str, eval_split=0.05, seed=42) -> RunContext:
     raw = json.loads(EXAMPLE.read_text())
     raw["data"] = {"url": data_file.as_uri(), "format": fmt, "eval_split": eval_split}
+    raw["post"]["compare_questions_url"] = None  # these tests are about the dataset
     raw["train"]["seed"] = seed
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)
@@ -368,3 +369,25 @@ def test_prepare_data_download_failure_is_download_failed(tmp_path, monkeypatch)
     with pytest.raises(RunnerError) as err:
         prepare_data(ctx)
     assert err.value.code == "download_failed"
+
+
+@respx.mock
+def test_download_has_an_overall_deadline(tmp_path, monkeypatch):
+    """A trickling server must not hold the GPU forever, even if every read is quick."""
+    clock = iter(range(0, 10_000, 100))
+    monkeypatch.setattr(download_mod.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(download_mod.time, "sleep", lambda s: None)
+    monkeypatch.setattr(download_mod, "CHUNK_BYTES", 1)
+    route = respx.get("https://data.example/slow.jsonl").mock(
+        return_value=httpx.Response(200, content=b"x" * 50)
+    )
+    with pytest.raises(RunnerError) as err:
+        download("https://data.example/slow.jsonl", tmp_path / "raw.jsonl", deadline_s=1000)
+    assert err.value.code == "download_failed"
+    assert "took longer than" in err.value.detail
+    assert route.call_count == 1  # past the deadline there is no retry
+    assert not (tmp_path / "raw.jsonl").exists()
+
+
+def test_download_deadline_defaults_to_two_hours():
+    assert download_mod.DEADLINE_SECONDS == 2 * 3600

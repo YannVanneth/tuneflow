@@ -189,3 +189,25 @@ def test_heartbeat_sends_nulls_without_gpu():
     events = [json.loads(line) for line in buf.getvalue().splitlines()]
     assert events and events[0]["kind"] == "heartbeat"
     assert "gpu_util" in events[0]
+
+
+def test_redactor_matches_percent_encoding_in_any_case():
+    r = Redactor(["a/b+c=secret"])
+    assert r("q=a%2fb%2bc%3dsecret") == "q=***"
+    assert r("q=a%2Fb%2bc%3Dsecret") == "q=***"
+
+
+def test_redactor_covers_hf_and_tf_secret_env_vars():
+    environ = {
+        "TF_CALLBACK_TOKEN": "cb_TOKEN456",
+        "HF_TOKEN": "hf_ambient111",
+        "HUGGING_FACE_HUB_TOKEN": "hf_ambient222",
+        "TF_EXTRA_TOKEN": "tok_extra333",
+        "TF_STORAGE_KEY": "key_extra444",
+        "TF_STORAGE_SECRET": "sec_extra555",
+        "TF_SOMETHING_ELSE": "plain_value666",
+        "OTHER_TOKEN": "other_value777",
+    }
+    r = Redactor.from_spec(make_spec(), environ=environ)
+    line = " ".join(environ.values())
+    assert r(line) == "*** *** *** *** *** *** plain_value666 other_value777"

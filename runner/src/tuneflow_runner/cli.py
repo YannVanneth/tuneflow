@@ -29,7 +29,13 @@ from tuneflow_runner.jobspec import JobSpec
 from tuneflow_runner.pipeline import run_pipeline
 from tuneflow_runner.reporter import make_reporter
 
-app = typer.Typer(add_completion=False, no_args_is_help=True, help="TuneFlow GPU runner.")
+# No rich tracebacks: they print local variables, which can hold tokens from the environment.
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    help="TuneFlow GPU runner.",
+    pretty_exceptions_enable=False,
+)
 
 SpecOpt = Annotated[str, typer.Option("--spec", help="JobSpec JSON: a file path or https URL.")]
 FLUSH_TIMEOUT_S = 60.0
@@ -101,6 +107,8 @@ def run(
             _err(f"{exc.code}: {exc.detail}")
             raise typer.Exit(2) from None
 
+        # Absolute, so stages can turn paths into file:// URIs (as_uri() needs that).
+        workdir = workdir.resolve()
         workdir.mkdir(parents=True, exist_ok=True)
         ctx = RunContext(spec=job, workdir=workdir, reporter=reporter)
         previous = _cancel_on_sigterm()
