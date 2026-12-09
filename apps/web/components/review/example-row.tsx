@@ -176,7 +176,7 @@ export function ExampleRow(p: RowProps) {
         )}
       </td>
 
-      <td className="hidden w-48 py-3 pr-3 md:table-cell">
+      <td className="hidden w-56 py-3 pr-3 md:table-cell">
         <div className="flex flex-wrap gap-1">
           {ex.issues.map((code) => (
             <span key={code} title={t(ISSUE[code].hint)}><Badge tone="review">{t(ISSUE[code].label)}</Badge></span>
@@ -207,11 +207,10 @@ export function ExampleRow(p: RowProps) {
           <span className="opacity-60 transition-opacity group-hover:opacity-100 group-aria-selected:opacity-100">
             <MoreLikeThis cost={p.moreCost} onMore={p.onMore} />
           </span>
-          {!editing && (
-            <IconButton label={t("Edit")} className="hidden opacity-60 group-hover:opacity-100 sm:inline-grid" onClick={() => { p.onActivate(); p.onEdit(); }}>
-              <IconPencil />
-            </IconButton>
-          )}
+          <IconButton label={t("Edit")} disabled={editing} className={cn("hidden opacity-60 group-hover:opacity-100 sm:inline-grid", editing && "invisible")}
+            onClick={() => { p.onActivate(); p.onEdit(); }}>
+            <IconPencil />
+          </IconButton>
           <IconButton label={t("Delete")} className="opacity-60 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100" onClick={p.onDelete}>
             <IconTrash />
           </IconButton>

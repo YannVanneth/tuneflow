@@ -365,7 +365,7 @@ export function ReviewView({ id }: { id: string }) {
           ) : (
             <table className="w-full table-fixed border-collapse text-left">
               <colgroup>
-                <col className="w-12" /><col /><col className="hidden w-48 md:table-column" /><col className="w-[232px]" />
+                <col className="w-12" /><col /><col className="hidden w-56 md:table-column" /><col className="w-[204px]" />
               </colgroup>
               <thead className="sr-only">
                 <tr><th>{t("Number")}</th><th>{t("Conversation")}</th><th>{t("Notes")}</th><th>{t("Actions")}</th></tr>
