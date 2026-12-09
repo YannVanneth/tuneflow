@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tuneflow_api.db import Base
@@ -33,3 +33,89 @@ class AppSetting(Base):
     ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_secret: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# --- M3: training runs on rented GPUs -------------------------------------------------------------
+# Tables are new (no columns changed), so create_all still covers them; Alembic arrives with the first
+# change to an existing table (issue #7).
+
+
+class Dataset(Base):
+    """A ready-made training file someone uploaded (M3). M4 adds datasets built from documents."""
+
+    __tablename__ = "datasets"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "ds_" + hex
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(500))  # under <data dir>/datasets/
+    format: Mapped[str] = mapped_column(String(20))  # chat | instruction | preference | text
+    n_examples: Mapped[int] = mapped_column(Integer)
+    n_tokens: Mapped[int] = mapped_column(Integer)  # rough estimate (chars / 4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Run(Base):
+    __tablename__ = "runs"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "run_" + hex
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"), nullable=True)
+    model_id: Mapped[str] = mapped_column(String(100))  # ModelCard.id
+    effort: Mapped[str] = mapped_column(String(20), default="standard")
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)  # RunPhase
+    stage: Mapped[str | None] = mapped_column(String(30), nullable=True)  # last runner stage
+    jobspec_json: Mapped[str] = mapped_column(Text, default="{}")
+    estimate_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cost_cap_usd: Mapped[float] = mapped_column(Float)
+    spent_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    gpu_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    dph_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # price per hour of the rented GPU
+    progress: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0..1
+    eta_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(40), nullable=True)  # ErrorCode
+    failure_detail: Mapped[str | None] = mapped_column(Text, nullable=True)  # technical, admins only
+    hf_repo: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # GPU rented
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Instance(Base):
+    """One rented Vast.ai machine. Every row must end destroyed (or destroy_failed and retried)."""
+
+    __tablename__ = "instances"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    vast_id: Mapped[int] = mapped_column(Integer, unique=True)
+    offer_id: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(100))  # "tuneflow-<run id>", used by the orphan sweep
+    status: Mapped[str] = mapped_column(String(20), default="creating")  # creating|running|destroyed|destroy_failed
+    dph_usd: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    destroyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RunEvent(Base):
+    """A runner event as received (packages/jobspec/events.schema.json), kept for the run page."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (UniqueConstraint("run_id", "seq"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    data_json: Mapped[str] = mapped_column(Text)
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # ArtifactKind
+    uri: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

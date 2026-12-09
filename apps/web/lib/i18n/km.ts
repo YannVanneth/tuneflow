@@ -1,5 +1,10 @@
 // Khmer for the UI, keyed by the English text. A key missing here shows in English (never blank, never the key name).
+import { KM_NEW_RUN } from "./km-new-run";
+import { KM_RUNS } from "./km-runs";
+
 export const KM: Record<string, string> = {
+  ...KM_RUNS,
+  ...KM_NEW_RUN,
   Settings: "ការកំណត់",
   Projects: "គម្រោង",
   Runs: "ការបង្វឹក",
