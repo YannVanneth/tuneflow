@@ -1,15 +1,16 @@
-"""Every plain sentence the API sends about making examples that the web shows to people. The web needs Khmer
+"""Every plain sentence the API sends about making examples, and every Autopilot sentence, that the web shows to people. The web needs Khmer
 for each one (apps/web/tests/unit/server-strings-khmer.test.ts reads the list this keeps up to date).
 
 Templates use {name} placeholders; the web matches the filled-in sentence against them. After changing a
 sentence, run `TF_WRITE_SERVER_STRINGS=1 uv run pytest tests/test_server_strings.py` and add its Khmer to
-apps/web/lib/i18n/km-builds.ts.
+apps/web/lib/i18n/km-builds.ts (Autopilot sentences: km-autopilot.ts).
 """
 
 import json
 import os
 from pathlib import Path
 
+from tuneflow_api.autopilot.rules import SENTENCES
 from tuneflow_api.builds.errors import BUILD_ERRORS
 from tuneflow_api.builds.estimate import EXPLAIN
 from tuneflow_api.builds.export import TOO_FEW
@@ -26,6 +27,7 @@ def server_strings() -> dict[str, list[str]]:
         "build_errors": list(BUILD_ERRORS.values()),
         "estimate_explanations": list(EXPLAIN.values()),
         "build_routes": sorted(set(routes)),
+        "autopilot": list(SENTENCES.values()),
     }
 
 
