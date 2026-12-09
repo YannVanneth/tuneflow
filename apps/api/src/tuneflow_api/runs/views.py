@@ -12,6 +12,7 @@ from tuneflow_api.models import (
     Dataset,
     Run,
     RunEvent,
+    RunPreemption,
     RunSettings,
     User,
     Workflow,
@@ -97,6 +98,7 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
     link = db.get(WorkflowRun, run.id)
     project = db.get(Workflow, link.workflow_id) if link else None
     settings = db.get(RunSettings, run.id)
+    prep = db.get(RunPreemption, run.id)
     return RunDetail(
         **run_summary(db, run).model_dump(),
         stage=run.stage,
@@ -119,6 +121,8 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
         project_id=project.id if project else None,
         project_name=project.name if project else None,
         decision=Decision.model_validate_json(settings.decision_json) if settings else None,
+        preemption_count=prep.preemptions if prep else 0,
+        max_preemptions=3,
     )
 
 

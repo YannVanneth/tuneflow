@@ -10,6 +10,8 @@ from tuneflow_api.runs.schemas import ModelCard
 
 CALLBACK_TOKEN_ENV = "TF_CALLBACK_TOKEN"
 HF_TOKEN_ENV = "TF_HF_TOKEN"
+# Save a checkpoint every 50 optimizer steps when running on cheaper interruptible computers.
+CHECKPOINT_EVERY_STEPS = 50
 
 
 def callback_url(public_url: str, run_id: str) -> str:
@@ -40,6 +42,7 @@ def compile_jobspec(
     hf_token_env: str | None = None,
     gguf_quant: str = "q4_k_m",
     compare: bool = True,
+    allow_interruptible: bool = False,
 ) -> JobSpec:
     """A validated JobSpec. `token` is the run's *data* token and only goes into the data URLs (the training
     file, and the test questions when the dataset has some and `compare` is on, which turns on the before/after
@@ -64,12 +67,13 @@ def compile_jobspec(
         },
         "train": {"epochs": plan.epochs, "lr": plan.lr, "batch_size": plan.batch_size,
                   "grad_accum": plan.grad_accum, "packing": False, "scheduler": "linear",
-                  "warmup_ratio": 0.03, "seed": 42, "save_every_steps": None},
+                  "warmup_ratio": 0.03, "seed": 42,
+                  "save_every_steps": CHECKPOINT_EVERY_STEPS if allow_interruptible else None},
         "post": {"eval": True,
                  "compare_questions_url": questions_url(public_url, run.id, token)
                  if compare and questions_path(dataset).is_file() else None, "merge": True, "gguf": [gguf_quant]},
         "outputs": outputs,
-        "checkpoint_target": None,
+        "checkpoint_target": f"hf://{run.hf_repo}/checkpoints/{run.id}" if (allow_interruptible and run.hf_repo) else None,
         "callback": {"url": callback_url(public_url, run.id), "token_env": CALLBACK_TOKEN_ENV},
     }
     return JobSpec.model_validate(spec)

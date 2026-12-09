@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -44,6 +45,7 @@ from tuneflow_api.models import (
     Run,
     RunCharge,
     RunEvent,
+    RunPreemption,
     RunSettings,
     User,
 )
@@ -65,13 +67,18 @@ LABEL_PREFIX = "tuneflow-"
 JOBSPEC_ENV = "TF_JOBSPEC_B64"
 ONSTART = f'echo "${JOBSPEC_ENV}" | base64 -d > /job.json && tuneflow-runner run --spec /job.json'
 MAX_CREATE_TRIES = 3
+MAX_PREEMPTIONS = 3
 PROVISION_TIMEOUT = timedelta(minutes=10)
 QUEUED_TIMEOUT = timedelta(minutes=10)  # the worker never picked the run up (lost job, worker down)
+PREEMPTED_TIMEOUT = timedelta(minutes=10)  # the worker never picked up a preempted run to resume
 BOOT_TIMEOUT = timedelta(minutes=25)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
 LIVE_INSTANCE = ("creating", "running", "destroy_failed")
 LOST_REPLY_CODES = ("unavailable", "unknown")  # create errors after which Vast may have rented the machine
-RENTED_PHASES = frozenset(ACTIVE_PHASES - {"queued", "provisioning"})
+RENTED_PHASES = frozenset(ACTIVE_PHASES - {"queued", "provisioning", "preempted"})
+ATTEMPT_SEQ_STRIDE = 1_000_000  # keeps runner seq numbers from colliding across resumed attempts
+
+Enqueue = Callable[[str, str], Awaitable[None]]
 
 VAST_ERROR_TO_CODE = {
     "auth": "vast_key_invalid",
@@ -129,9 +136,10 @@ def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str
 
 
 def fixed_usd(db: Session, run_id: str) -> float:
-    """One-off charges counted from the moment the machine is rented (internet use)."""
+    """One-off charges (internet use) plus spend already accumulated on earlier preempted attempts."""
     charge = db.get(RunCharge, run_id)
-    return charge.transfer_usd if charge is not None else 0.0
+    prep = db.get(RunPreemption, run_id)
+    return (charge.transfer_usd if charge is not None else 0.0) + (prep.prior_spent_usd if prep is not None else 0.0)
 
 
 def spend_at(run: Run, at: datetime, fixed: float = 0.0) -> float:
@@ -256,10 +264,12 @@ async def start_run(
     hf_token: str | None = None,
     gguf_quant: str = "q4_k_m",
 ) -> None:
-    """Rent the cheapest suitable GPU and start the runner on it. Safe to retry: only a queued run is
-    picked up, and any failure leaves no machine behind."""
+    """Rent the cheapest suitable GPU and start the runner on it. Safe to retry: only a queued or preempted
+    run is picked up, and any failure leaves no machine behind."""
+    existing = db.get(Run, run_id)
+    is_resume = existing is not None and existing.status == "preempted"
     claimed = db.execute(
-        update(Run).where(Run.id == run_id, Run.status == "queued")
+        update(Run).where(Run.id == run_id, Run.status.in_(("queued", "preempted")))
         .values(status="provisioning", last_heartbeat_at=_now())
     ).rowcount
     db.commit()
@@ -269,7 +279,8 @@ async def start_run(
     db.refresh(run)
     try:
         await _provision(db, vast, run, public_url=public_url, image=image, hmac_key=hmac_key,
-                         team_cap_usd=team_cap_usd, hf_token=hf_token, gguf_quant=gguf_quant)
+                         team_cap_usd=team_cap_usd, hf_token=hf_token, gguf_quant=gguf_quant,
+                         is_resume=is_resume)
     except BaseException as exc:
         await fail(db, vast, run, "unknown", f"{type(exc).__name__}: {exc}")
         await _destroy_by_label(vast, run.id)
@@ -279,7 +290,8 @@ async def start_run(
 
 
 async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str, image: str, hmac_key: str,
-                     team_cap_usd: float, hf_token: str | None, gguf_quant: str) -> None:
+                     team_cap_usd: float, hf_token: str | None, gguf_quant: str,
+                     is_resume: bool = False) -> None:
     if run.cancel_requested:
         finalize(db, run, "cancelled")
         return
@@ -304,10 +316,13 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     basis = Decision.model_validate_json(stored.decision_json)
     speed = choices.speed
     quant = choices.gguf_quant or gguf_quant
+    allow_interruptible = choices.advanced.allow_interruptible
     plan = training_plan(model, dataset.n_examples, dataset.n_tokens, basis)
     disk = disk_gb(model)
     try:
-        offers = await vast.search_offers(offer_query(model, basis, team_cap_usd))
+        offers = await vast.search_offers(
+            offer_query(model, basis, team_cap_usd, include_interruptible=allow_interruptible)
+        )
     except VastError as exc:
         await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
         return
@@ -320,28 +335,46 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     estimate = estimate.model_copy(update={"decision": basis})
     run.estimate_json = estimate.model_dump_json()
     db.commit()
-    budget = min(run.cost_cap_usd, available_budget_usd(db, user, exclude_run_id=run.id))
+
+    spent = run.spent_usd or 0.0
+    available = available_budget_usd(db, user, exclude_run_id=run.id)
+    remaining_cap = run.cost_cap_usd - spent
+    remaining_monthly = available - spent
+    budget = min(remaining_cap, remaining_monthly)
+    ranked = rank_offers(offers, model, dataset.n_tokens, basis, epochs=plan.epochs, speed=speed)
     candidates = [
-        o for o in rank_offers(offers, model, dataset.n_tokens, basis, epochs=plan.epochs, speed=speed)
+        o for o in ranked
         if offer_usd_high(o, model, dataset.n_tokens, plan.epochs) <= budget + 1e-9
     ]
     if not candidates:
+        if is_resume and ranked:
+            cheapest_high = offer_usd_high(ranked[0], model, dataset.n_tokens, plan.epochs)
+            code = "over_run_cap" if spent + cheapest_high > run.cost_cap_usd + 1e-9 else "over_monthly_budget"
+            await fail(
+                db, vast, run, code,
+                f"spent ${spent:.2f} so far; resuming could cost up to ${cheapest_high:.2f} more "
+                f"(cap ${run.cost_cap_usd:.2f}, budget left ${available:.2f})",
+            )
+            return
         await fail(db, vast, run, "no_gpu_available",
                    f"{len(offers)} offers found; the cheapest could cost up to ${estimate.usd_high:.2f}, "
                    f"more than ${budget:.2f}")
         return
 
     token = run_token(hmac_key, run.id, "events")
-    spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url,
-                           token=run_token(hmac_key, run.id, "data"),
-                           hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=quant,
-                           compare=choices.compare)
-    spec_json = spec.model_dump_json()
+    if is_resume and run.jobspec_json and run.jobspec_json != "{}":
+        spec_json = run.jobspec_json
+    else:
+        spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url,
+                               token=run_token(hmac_key, run.id, "data"),
+                               hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=quant,
+                               compare=choices.compare, allow_interruptible=allow_interruptible)
+        spec_json = spec.model_dump_json()
+        run.jobspec_json = spec_json
+        db.commit()
     env = {JOBSPEC_ENV: base64.b64encode(spec_json.encode()).decode(), CALLBACK_TOKEN_ENV: token}
     if run.hf_repo and hf_token:
         env[HF_TOKEN_ENV] = hf_token
-    run.jobspec_json = spec_json
-    db.commit()
 
     label = label_for(install_id_for(hmac_key), run.id)
     tried: list[str] = []
@@ -351,8 +384,10 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             finalize(db, run, "cancelled")
             return
         try:
-            vast_id = await vast.create_instance(offer.id, image=image, env=env, disk_gb=disk,
-                                                 label=label, onstart=ONSTART)
+            vast_id = await vast.create_instance(
+                offer.id, image=image, env=env, disk_gb=disk, label=label, onstart=ONSTART,
+                bid_price_usd=offer.dph_usd if offer.interruptible else None,
+            )
         except VastError as exc:
             tried.append(f"offer {offer.id}: {exc.code}")
             if exc.code in LOST_REPLY_CODES:
@@ -421,9 +456,18 @@ async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, 
     run.started_at, run.last_heartbeat_at = now, now
     model = get_model(run.model_id)
     transfer = round(transfer_usd(offer, model), 6) if model is not None else 0.0
-    if transfer > 0:  # billed by Vast as the machine downloads and uploads: count it from the start
+    if transfer > 0 or db.get(RunCharge, run.id) is not None:
+        # Billed by Vast as the machine downloads and uploads: count it from the start.
         db.merge(RunCharge(run_id=run.id, transfer_usd=transfer))
-        run.spent_usd = transfer
+    prep = db.get(RunPreemption, run.id)
+    if prep is not None:
+        prep.current_interruptible = offer.interruptible
+    elif offer.interruptible:
+        db.add(RunPreemption(run_id=run.id, preemptions=0, current_interruptible=True, prior_spent_usd=0.0))
+    db.flush()
+    fixed = fixed_usd(db, run.id)
+    if fixed > 0:
+        run.spent_usd = fixed
     db.commit()
     moved = db.execute(
         update(Run).where(Run.id == run.id, Run.status == "provisioning").values(status="booting")
@@ -439,7 +483,9 @@ async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, 
 # --- watchdog and orphan sweep ---------------------------------------------------------------------
 
 
-async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = None) -> None:
+async def watchdog(
+    db: Session, vast: VastClient | None, now: datetime | None = None, *, enqueue: Enqueue | None = None
+) -> None:
     """Every minute: refresh spend, enforce the cap, catch silent or dead machines, finish cancels, and
     shut down machines still held by runs that already ended.
 
@@ -453,7 +499,7 @@ async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = 
             finalize(db, run, "failed", "unknown", "the worker never started this run", at=now)
     for run in db.scalars(select(Run).where(Run.status.in_(ACTIVE_PHASES - {"queued"}))).all():
         try:
-            await _watch_one(db, vast, run, now)
+            await _watch_one(db, vast, run, now, enqueue=enqueue)
         except Exception:
             log.exception("watchdog failed for run %s", run.id)
 
@@ -465,8 +511,73 @@ async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = 
         await teardown(db, vast, run_id)
 
 
-async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: datetime) -> None:
+async def _handle_preemption(
+    db: Session, vast: VastClient | None, run: Run, inst: Instance, *, now: datetime, reason: str,
+    enqueue: Enqueue | None = None,
+) -> None:
+    """An interruptible machine was taken back: destroy it, bank its spend, and either schedule a resume
+    (up to MAX_PREEMPTIONS times while budget remains) or fail cleanly."""
+    spent = spend_at(run, now, fixed_usd(db, run.id))
+    run.spent_usd = spent
+    await teardown(db, vast, run.id)
+
+    prep = db.get(RunPreemption, run.id)
+    if prep is None:
+        prep = RunPreemption(run_id=run.id, preemptions=0, current_interruptible=False, prior_spent_usd=0.0)
+        db.add(prep)
+    prep.prior_spent_usd = spent
+    prep.current_interruptible = False
+    charge = db.get(RunCharge, run.id)
+    if charge is not None:
+        charge.transfer_usd = 0.0
+    run.started_at = None
+    run.gpu_name = None
+    run.dph_usd = None
+
+    if prep.preemptions >= MAX_PREEMPTIONS:
+        db.commit()
+        finalize(db, run, "failed", "preempt_limit",
+                 f"preempted more than {MAX_PREEMPTIONS} times; instance {inst.vast_id} was {reason}", at=now)
+        return
+
+    user = db.get(User, run.user_id)
+    available = available_budget_usd(db, user, exclude_run_id=run.id) if user is not None else 0.0
+    if spent >= run.cost_cap_usd - 1e-9:
+        db.commit()
+        finalize(db, run, "failed", "over_run_cap",
+                 f"spent ${spent:.2f} of ${run.cost_cap_usd:.2f} before preemption", at=now)
+        return
+    if spent >= available - 1e-9:
+        db.commit()
+        finalize(db, run, "failed", "over_monthly_budget",
+                 f"spent ${spent:.2f} of ${available:.2f} remaining monthly budget before preemption", at=now)
+        return
+
+    prep.preemptions += 1
+    prep.preempted_at = now
+    run.status = "preempted"
+    run.last_heartbeat_at = now
+    db.commit()
+    log.info("run %s preempted (attempt %d of %d); scheduling resume", run.id, prep.preemptions, MAX_PREEMPTIONS)
+    if enqueue is not None:
+        try:
+            await enqueue("start_run", run.id)
+        except Exception as exc:  # noqa: BLE001 - watchdog retries or times out preempted runs
+            log.warning("could not enqueue resume for %s: %s", run.id, exc)
+
+
+async def _watch_one(
+    db: Session, vast: VastClient | None, run: Run, now: datetime, *, enqueue: Enqueue | None = None
+) -> None:
     last_sign = aware(run.last_heartbeat_at) or aware(run.started_at) or aware(run.created_at)
+    if run.status == "preempted":
+        if run.cancel_requested:
+            finalize(db, run, "cancelled", at=now)
+            await teardown(db, vast, run.id)
+        elif now - last_sign > PREEMPTED_TIMEOUT:
+            finalize(db, run, "failed", "no_gpu_available", "resuming on another GPU did not start in time", at=now)
+            await teardown(db, vast, run.id)
+        return
     if run.status == "provisioning":
         if now - last_sign > PROVISION_TIMEOUT:  # the worker died while renting
             if run.cancel_requested:
@@ -490,6 +601,7 @@ async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: dateti
     run.spent_usd = spent
     db.commit()
 
+    prep = db.get(RunPreemption, run.id)
     for inst in db.scalars(select(Instance).where(Instance.run_id == run.id,
                                                   Instance.status.in_(("creating", "running")))).all():
         if vast is None:
@@ -499,8 +611,11 @@ async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: dateti
         except VastError:
             continue  # Vast unreachable: rely on the heartbeat timeout instead
         if info is None or info.state == "exited":
-            finalize(db, run, "failed", "gpu_lost", f"instance {inst.vast_id} is {info.state if info else 'gone'}",
-                     at=now)
+            reason = info.state if info else "gone"
+            if prep is not None and prep.current_interruptible:
+                await _handle_preemption(db, vast, run, inst, now=now, reason=reason, enqueue=enqueue)
+                return
+            finalize(db, run, "failed", "gpu_lost", f"instance {inst.vast_id} is {reason}", at=now)
             await teardown(db, vast, run.id)
             return
 
@@ -559,9 +674,9 @@ async def orphan_sweep(db: Session, vast: VastClient | None, *, install_id: str)
         if row is not None:
             row.status, row.destroyed_at = "destroyed", _now()
             db.commit()
-        # A stray copy (e.g. from a lost create reply) is not a lost GPU: fail the run only when none of
-        # the machines it recorded is still alive.
-        if run is not None and run.status in ACTIVE_PHASES and not _owns_live_instance(db, run.id, live_ids):
+        # A stray copy (e.g. from a lost create reply or an earlier preempted attempt) is not a lost GPU:
+        # fail the run only when it should own a live machine and none of the machines it recorded is still alive.
+        if run is not None and run.status in RENTED_PHASES and not _owns_live_instance(db, run.id, live_ids):
             await fail(db, vast, run, "gpu_lost", f"instance {info.id} was not the one this run recorded")
 
 
@@ -583,19 +698,23 @@ def record_events(db: Session, run: Run, events: list[dict]) -> bool:
     """
     now = _now()
     ended = False
+    prep = db.get(RunPreemption, run.id)
+    seq_offset = (prep.preemptions if prep is not None else 0) * ATTEMPT_SEQ_STRIDE
+    stored_seqs = [seq_offset + e["seq"] for e in events]
     seen = set(db.scalars(select(RunEvent.seq).where(
-        RunEvent.run_id == run.id, RunEvent.seq.in_([e["seq"] for e in events]))).all())
+        RunEvent.run_id == run.id, RunEvent.seq.in_(stored_seqs))).all())
     for event in sorted(events, key=lambda e: e["seq"]):
         kind = event["kind"]
         active = run.status in ACTIVE_PHASES
         if active:
             run.last_heartbeat_at = now  # any event is a sign of life
-        if kind == "heartbeat" or event["seq"] in seen:
+        stored_seq = seq_offset + event["seq"]
+        if kind == "heartbeat" or stored_seq in seen:
             continue
-        seen.add(event["seq"])
+        seen.add(stored_seq)
         data = {k: v for k, v in event.items() if k not in ("run_id", "seq", "ts", "kind")}
         ts = datetime.fromisoformat(event["ts"]) if isinstance(event["ts"], str) else event["ts"]
-        db.add(RunEvent(run_id=run.id, seq=event["seq"], kind=kind, ts=aware(ts), data_json=json.dumps(data)))
+        db.add(RunEvent(run_id=run.id, seq=stored_seq, kind=kind, ts=aware(ts), data_json=json.dumps(data)))
         if not active or run.cancel_requested:
             continue
 

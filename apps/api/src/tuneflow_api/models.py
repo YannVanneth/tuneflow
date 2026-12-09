@@ -107,6 +107,18 @@ class RunCharge(Base):
     transfer_usd: Mapped[float] = mapped_column(Float, default=0.0)
 
 
+class RunPreemption(Base):
+    """Preemption and resume state for a run on cheaper interruptible GPUs. A table of its own because
+    columns can't be added to `runs` before Alembic arrives (issue #7)."""
+
+    __tablename__ = "run_preemptions"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    preemptions: Mapped[int] = mapped_column(Integer, default=0)
+    current_interruptible: Mapped[bool] = mapped_column(Boolean, default=False)
+    prior_spent_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    preempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class HfRepo(Base):
     """A Hugging Face repository this app claimed for one person (hf_repos.py): only they may save to it."""
 

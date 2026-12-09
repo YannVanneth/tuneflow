@@ -26,6 +26,7 @@ class AdvancedSettings(BaseModel):
     learning_rate: float | None = Field(default=None, ge=1e-6, le=1e-3)
     lora_rank: int | None = Field(default=None, ge=4, le=128)
     max_seq_len: int | None = Field(default=None, ge=512, le=8192)
+    allow_interruptible: bool = False
 
 
 class DataStats(BaseModel):

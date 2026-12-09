@@ -93,7 +93,10 @@ async def decide_for(
     first = decide(inp)
     if vast is None:
         return first, None
-    offers = await vast.search_offers(wide_offer_query(_candidates(inp, first), team_cap_usd))
+    offers = await vast.search_offers(
+        wide_offer_query(_candidates(inp, first), team_cap_usd,
+                         include_interruptible=choices.advanced.allow_interruptible)
+    )
     return decide(inp, fits_with(offers, dataset, choices.speed, budget)), offers
 
 

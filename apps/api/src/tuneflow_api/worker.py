@@ -113,7 +113,7 @@ async def start_run(ctx: dict, run_id: str) -> None:
 async def _start_run(ctx: dict, db, settings: SettingsService, run_id: str) -> None:
     async with _vast(ctx, settings) as vast:
         run = db.get(Run, run_id)
-        if run is None or run.status != "queued":
+        if run is None or run.status not in ("queued", "preempted"):
             return
         if vast is None:
             lifecycle.finalize(db, run, "failed", "vast_not_connected")
@@ -183,8 +183,13 @@ async def end_stuck_builds(ctx: dict) -> None:
 
 
 async def watchdog(ctx: dict) -> None:
+    async def enqueue(fn: str, run_id: str) -> None:
+        redis = ctx.get("redis")
+        if redis is not None:
+            await redis.enqueue_job(fn, run_id)
+
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        await lifecycle.watchdog(db, vast)
+        await lifecycle.watchdog(db, vast, enqueue=enqueue)
 
 
 async def orphan_sweep(ctx: dict) -> None:

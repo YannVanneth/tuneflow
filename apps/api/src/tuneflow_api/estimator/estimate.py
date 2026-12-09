@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 from tuneflow_api.autopilot import Speed
 from tuneflow_api.autopilot.rules import say
 from tuneflow_api.estimator import (
+    INTERRUPTIBLE_RESTART_OVERHEAD,
     Plan,
+    expected_usd,
     rank_offers,
     required_vram_gb,
     result_gb,
@@ -37,25 +39,26 @@ def disk_gb(model: ModelCard) -> float:
     return max(60.0, round(model.size_b * 5 + 40))
 
 
-def offer_query(model: ModelCard, plan: Plan, team_cap_usd: float) -> OfferQuery:
+def offer_query(model: ModelCard, plan: Plan, team_cap_usd: float, *, include_interruptible: bool = False) -> OfferQuery:
     """The Vast search behind every price: the estimate shown before starting and the rental itself use this
     same query, so the run rents from the offers the person was priced on. No machine may cost more per hour
     than a whole run may spend."""
     return OfferQuery(min_gpu_ram_gb=required_vram_gb(model, plan), max_dph_usd=team_cap_usd,
-                      min_disk_gb=disk_gb(model))
+                      min_disk_gb=disk_gb(model), include_interruptible=include_interruptible)
 
 
-def wide_offer_query(candidates: list[tuple[ModelCard, Plan]], team_cap_usd: float) -> OfferQuery:
+def wide_offer_query(
+    candidates: list[tuple[ModelCard, Plan]], team_cap_usd: float, *, include_interruptible: bool = False
+) -> OfferQuery:
     """One search that covers every decision Autopilot may step down to: the least GPU memory any of them needs
     and the most disk. Each candidate then keeps only the offers with enough memory for it (rank_offers)."""
     return OfferQuery(min_gpu_ram_gb=min(required_vram_gb(m, p) for m, p in candidates), max_dph_usd=team_cap_usd,
-                      min_disk_gb=max(disk_gb(m) for m, _ in candidates))
+                      min_disk_gb=max(disk_gb(m) for m, _ in candidates), include_interruptible=include_interruptible)
 
 
 def offer_usd_high(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
     """The pessimistic total for renting this offer, rounded like Estimate.usd_high."""
-    hours = run_phases(offer, model, n_tokens=n_tokens, epochs=epochs).total_hours
-    return round(usd_high(offer.dph_usd * hours + transfer_usd(offer, model), offer.dph_usd), 2)
+    return round(usd_high(expected_usd(offer, model, n_tokens, epochs), offer.dph_usd), 2)
 
 
 def _duration(hours: float) -> str:
@@ -88,13 +91,25 @@ def estimate_run(
         raise NoOfferFits(f"no offer with at least {required_vram_gb(model, effort)} GB of GPU memory")
     best = ranked[0]
     phases = run_phases(best, model, n_tokens=dataset.n_tokens, epochs=plan.epochs)
-    hours = phases.total_hours
+    factor = INTERRUPTIBLE_RESTART_OVERHEAD if best.interruptible else 1.0
+    hours = phases.total_hours * factor
     net = transfer_usd(best, model)
-    usd = best.dph_usd * hours + net
+    usd = expected_usd(best, model, dataset.n_tokens, plan.epochs)
     high = usd_high(usd, best.dph_usd)
     remaining = available_budget_usd(db, user, exclude_run_id=exclude_run_id)
 
     usd_r, high_r = round(usd, 2), round(high, 2)
+    savings_usd: float | None = None
+    if best.interruptible:
+        on_demand = rank_offers(
+            [o for o in offers if not o.interruptible], model, dataset.n_tokens, effort,
+            epochs=plan.epochs, speed=speed,
+        )
+        if on_demand:
+            ondemand_r = round(expected_usd(on_demand[0], model, dataset.n_tokens, plan.epochs), 2)
+            diff = round(ondemand_r - usd_r, 2)
+            if diff > 0:
+                savings_usd = diff
     fits_cap = high_r <= run_cap_usd
     fits_budget = high_r <= remaining
     need = required_vram_gb(model, effort)
@@ -122,6 +137,10 @@ def estimate_run(
         f"At {_money(best.dph_usd)} per hour this should cost about {_money(usd_r)}, and we plan for up to "
         f"{_money(high_r)} in case it runs slower."
     )
+    if savings_usd is not None:
+        explanations.append(
+            f"Using a cheaper interruptible computer saves about {_money(savings_usd)} compared to a regular one."
+        )
     if not fits_cap:
         explanations.append(
             f"That is more than the {_money(run_cap_usd)} one training may spend, so choose a smaller model or "
@@ -143,4 +162,6 @@ def estimate_run(
         fits_run_cap=fits_cap,
         remaining_budget_usd=remaining,
         fits_monthly_budget=fits_budget,
+        interruptible=best.interruptible,
+        savings_usd=savings_usd,
     )

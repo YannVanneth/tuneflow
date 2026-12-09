@@ -85,6 +85,8 @@ TOKENS_PER_S_7B: dict[str, float] = {
 }
 TOKENS_PER_S_PER_DLPERF_7B = 40.0  # RTX 4090 scores ~75 dlperf -> ~3000 tokens/s
 FALLBACK_TOKENS_PER_S_7B = 600.0  # unknown GPU with no score: assume a slow one
+# Interruptible machines can be taken back mid-run; add 15% expected cost/time overhead for checkpoint restarts.
+INTERRUPTIBLE_RESTART_OVERHEAD = 1.15
 
 
 @dataclass(frozen=True)
@@ -196,13 +198,16 @@ def run_phases(offer: Offer, model: ModelCard, *, n_tokens: int, epochs: float) 
 
 
 def expected_hours(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
-    """Wall-clock hours rented, every phase included."""
-    return run_phases(offer, model, n_tokens=n_tokens, epochs=epochs).total_hours
+    """Wall-clock hours rented, every phase included (plus expected restart overhead for interruptible offers)."""
+    factor = INTERRUPTIBLE_RESTART_OVERHEAD if offer.interruptible else 1.0
+    return run_phases(offer, model, n_tokens=n_tokens, epochs=epochs).total_hours * factor
 
 
 def expected_usd(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
-    """Expected total: the hourly price for every phase, plus internet charges."""
-    return offer.dph_usd * expected_hours(offer, model, n_tokens, epochs) + transfer_usd(offer, model)
+    """Expected total: the hourly price for every phase, plus internet charges (with restart overhead if interruptible)."""
+    factor = INTERRUPTIBLE_RESTART_OVERHEAD if offer.interruptible else 1.0
+    base = offer.dph_usd * run_phases(offer, model, n_tokens=n_tokens, epochs=epochs).total_hours + transfer_usd(offer, model)
+    return base * factor
 
 
 def rank_offers(
