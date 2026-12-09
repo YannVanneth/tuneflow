@@ -284,16 +284,26 @@ class TrlEngine:
             model = get_peft_model(model, LoraConfig(**lora))
 
         train_ds, eval_ds = load_datasets(ctx.dataset, objective)
+        from tuneflow_runner.checkpoints import CheckpointSyncCallback, restore_latest_checkpoint
+
+        checkpoints_dir = ctx.workdir / "checkpoints"
+        callbacks: list[Any] = [MetricsCallback(ctx.reporter, total_steps=None)]
+        if spec.checkpoint_target:
+            callbacks.append(CheckpointSyncCallback(ctx))
         trainer = build_trainer(
             objective,
             model,
             tokenizer,
             train_ds,
             eval_ds,
-            trainer_args(spec, ctx.workdir / "checkpoints"),
-            [MetricsCallback(ctx.reporter, total_steps=None)],
+            trainer_args(spec, checkpoints_dir),
+            callbacks,
         )
-        trainer.train()
+        resume_from = restore_latest_checkpoint(ctx, checkpoints_dir)
+        if resume_from is not None:
+            trainer.train(resume_from_checkpoint=resume_from)
+        else:
+            trainer.train()
 
         adapter_dir = ctx.workdir / "adapter"
         trainer.save_model(str(adapter_dir))
