@@ -141,6 +141,11 @@ class RunDetail(RunSummary):
     # Parts that could not be made although the run succeeded (from the runner's "skipped: ..." message),
     # e.g. ["export_gguf"]. The run page words them plainly.
     skipped: list[str] = []
+    # M5: the project it was started from (None from the simple form, or once that project is deleted) and
+    # Autopilot's stored decision (None for trainings made before M5). Shown under "Show technical details".
+    project_id: str | None = None
+    project_name: str | None = None
+    decision: Decision | None = None
 
 class RunEventOut(BaseModel):
     """A stored runner event for "Show technical details" (log lines are already redacted by the runner)."""

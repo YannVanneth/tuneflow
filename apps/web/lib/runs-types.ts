@@ -152,6 +152,11 @@ export interface RunDetail extends RunSummary {
   can_cancel: boolean;
   /** Parts that could not be made although the run succeeded, e.g. ["export_gguf"]. */
   skipped: string[];
+  /** M5: the project it was started from; null from the simple form or once that project is deleted. */
+  project_id?: string | null;
+  project_name?: string | null;
+  /** Autopilot's stored decision; null for trainings made before M5. */
+  decision?: Decision | null;
 }
 
 export interface RunEventOut {

@@ -497,3 +497,22 @@ def test_start_stores_the_decision_the_check_showed(client, vast, enqueued):
     finally:
         db.close()
     assert stored == shown and r.json()["model_id"] == shown.model_id
+
+
+def test_run_page_knows_its_project_and_decision(client, vast, enqueued):
+    ds = admin_ready(client)
+    wf = ready_project(client, ds)
+    res = check(client, wf["id"]).json()
+    run = start(client, wf["id"], res["estimate"]["usd_high"]).json()
+    got = client.get(f"/api/runs/{run['id']}").json()
+    assert got["project_id"] == wf["id"] and got["project_name"] == "Support bot"
+    assert got["decision"] == res["estimate"]["decision"]
+    # A deleted project: the training stays, it just no longer links anywhere.
+    assert client.delete(f"/api/workflows/{wf['id']}").status_code == 204
+    got = client.get(f"/api/runs/{run['id']}").json()
+    assert got["project_id"] is None and got["project_name"] is None and got["decision"] is not None
+    # A training from the simple form has no project, but still has Autopilot's decision.
+    r = client.post("/api/runs", json={"name": "Bot", "dataset_id": ds, "model_id": "auto", "max_spend_usd": 5.0,
+                                       "hf_repo": "team/bot2"})
+    assert r.status_code == 201, r.text
+    assert r.json()["project_id"] is None and r.json()["decision"]["model_id"] != "auto"
