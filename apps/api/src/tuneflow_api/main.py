@@ -21,6 +21,7 @@ from tuneflow_api.routers import (
     settings,
     setup,
     users,
+    workflows,
 )
 from tuneflow_api.tunnel_gate import install_tunnel_gate
 
@@ -64,6 +65,7 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
     app.include_router(runs.router)
     app.include_router(runner.router)
     app.include_router(build_examples.router)
+    app.include_router(workflows.router)
 
     @app.get("/api/health")
     def health():
