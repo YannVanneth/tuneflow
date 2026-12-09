@@ -49,10 +49,14 @@ test("upload, choose, see price, start goes to run page", async ({ page }) => {
   await expect(start).toBeDisabled();
   await limit.fill("4");
 
-  await page.getByLabel("Save to Hugging Face (optional)").fill("my-team/support-bot");
+  // Saving is required: Start waits for where to save the result.
+  await expect(start).toBeDisabled();
+  await expect(page.getByTestId("cost-bar")).toContainText("Write where to save your trained AI");
+  await page.getByLabel("Hugging Face repo").fill("my-team/support-bot");
   await page.getByRole("button", { name: "Start training ($1.22)" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("nothing keeps charging");
+  await expect(dialog).toContainText("my-team/support-bot");
   await dialog.getByLabel("Give it a name").fill("Support bot v1");
   await dialog.getByRole("button", { name: "Yes, start ($1.22)" }).click();
 

@@ -29,6 +29,8 @@ export type CostState = {
   fileReady: boolean;
   /** Something else on the form to fix first, in plain words (e.g. a badly written Hugging Face name). */
   problem?: string | null;
+  /** Something else still to fill in (a normal step, not a mistake), e.g. where to save the result. */
+  pending?: string | null;
 };
 
 /** Why Start can't be pressed yet. `wait` is a normal step still to do; `warn` is a money limit that doesn't fit. */
@@ -51,5 +53,6 @@ export function startBlocker(s: CostState, t: T = plain, num: (s: string) => str
     return { kind: "warn", message: t("This could cost up to {high}, more than your {cap} limit. Raise the limit, or try a smaller brain or a quicker setting.", { high: usd(e.usd_high), cap: usd(s.maxSpend) }) };
   }
   if (s.problem) return { kind: "warn", message: s.problem };
+  if (s.pending) return { kind: "wait", message: s.pending };
   return null;
 }

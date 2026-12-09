@@ -105,5 +105,5 @@ test("ready run shows where it was saved", async ({ page }) => {
   await expect(page.getByText("Your AI is ready")).toBeVisible();
   await expect(page.getByRole("link", { name: /Saved to Hugging Face/ })).toHaveAttribute("href", "https://huggingface.co/my-team/support-bot");
   await expect(page.getByText("1.9 GB")).toBeVisible();
-  await expect(page.getByText("Before/after answers arrive in a later update")).toBeVisible();
+  await expect(page.getByRole("link", { name: /File for your own computer/ })).toBeVisible();
 });

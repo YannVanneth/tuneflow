@@ -1,15 +1,21 @@
 "use client";
 
-// Start a new training: four numbered steps (file, brain, effort, budget) above a sticky bar that always shows the
-// price in dollars. Start opens a confirm dialog; confirming sends POST /api/runs and opens the run page.
+// Start a new training: five numbered steps (file, brain, effort, where to save, budget) above a sticky bar that
+// always shows the price in dollars. Saving is required: the rented computer is wiped at the end, so a training with
+// nowhere to save would be lost. Start opens a confirm dialog; confirming sends POST /api/runs and opens the run page.
 
-import { IconBolt, IconBrain, IconCpu, IconFeather, IconRocket, IconScale, IconTarget } from "@tabler/icons-react";
+import {
+  IconArrowRight, IconBolt, IconBrain, IconCloudOff, IconCpu, IconFeather, IconRocket, IconScale, IconTarget,
+} from "@tabler/icons-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Field, Input, Modal, Spinner } from "@/components/kit";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Badge, Button, Field, Input, KmSub, Modal, Spinner } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
+import { SessionCtx } from "@/lib/session";
+import type { GroupStatus } from "@/lib/types";
 import type { Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
 import { DemoBanner } from "@/components/runs/demo-banner";
 import { useRunLimits } from "@/components/runs/use-run-limits";
@@ -24,6 +30,17 @@ const FALLBACK_RUN_LIMIT = 5;
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 const ESTIMATE_DELAY_MS = 400;
 const HF_REPO = /^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/;
+/** The Hugging Face owner from the last training started in this browser, to suggest "owner/name" with no API call. */
+export const HF_OWNER_KEY = "tf:hf-owner";
+
+/** "Support FAQ v2" -> "support-faq-v2": a name Hugging Face accepts. */
+export function repoName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|[-._]+$/g, "").slice(0, 96);
+}
+
+function savedOwner(): string {
+  try { return localStorage.getItem(HF_OWNER_KEY) ?? ""; } catch { return ""; }
+}
 
 const EFFORTS: { id: Effort; title: string; hint: string; icon: React.ReactNode }[] = [
   { id: "quick", title: "Quick", hint: "A short first try. The cheapest and fastest.", icon: <IconBolt /> },
@@ -46,7 +63,11 @@ export function NewRunForm() {
   const [effort, setEffort] = useState<Effort>("standard");
   const [teamLimit, setTeamLimit] = useState<number | null>(null);
   const [maxSpend, setMaxSpend] = useState(String(FALLBACK_RUN_LIMIT));
-  const [hfRepo, setHfRepo] = useState("");
+  const role = useContext(SessionCtx)?.user.role;
+  const [hfTyped, setHfTyped] = useState<string | null>(null);
+  const [hfOwner, setHfOwner] = useState("");
+  /** null until GET /api/settings/status answers (or if it can't): then the API's own check on Start still applies. */
+  const [hfConnected, setHfConnected] = useState<boolean | null>(null);
   const [estimates, setEstimates] = useState<Record<string, ModelEstimate>>({});
   const [estimating, setEstimating] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -54,6 +75,13 @@ export function NewRunForm() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const round = useRef(0);
+
+  useEffect(() => { setHfOwner(savedOwner()); }, []);
+  useEffect(() => {
+    let live = true;
+    api<GroupStatus>("/api/settings/status").then((st) => live && setHfConnected(st.huggingface !== false)).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     api<ModelCard[]>("/api/models")
@@ -115,21 +143,28 @@ export function NewRunForm() {
 
   const spend = parseDollars(maxSpend);
   const spendValue = spend.ok && spend.value != null && spend.value > 0 ? spend.value : null;
-  const hfError = hfRepo.trim() && !HF_REPO.test(hfRepo.trim()) ? t("Write it as owner/name, for example my-team/support-bot.") : null;
+  // Until the person types their own, suggest owner/name from the last owner used and the training's name.
+  const suggestion = hfOwner && repoName(name) ? `${hfOwner}/${repoName(name)}` : "";
+  const hfRepo = (hfTyped ?? suggestion).trim();
+  const hfError = hfRepo && !HF_REPO.test(hfRepo) ? t("Write it as owner/name, for example my-team/support-bot.") : null;
+  const saveProblem = hfConnected === false ? t("Saving is not set up yet. Ask your admin to connect Hugging Face in Settings.")
+    : hfError;
+  const saveWait = !hfRepo ? t("Write where to save your trained AI, for example my-team/support-bot.") : null;
   const current = modelId ? estimates[modelId] : undefined;
   const model = models?.find((m) => m.id === modelId);
   const effortTitle = EFFORTS.find((x) => x.id === effort)?.title ?? "";
 
   const start = async () => {
-    if (!datasetId || !modelId || spendValue == null) return;
+    if (!datasetId || !modelId || spendValue == null || !hfRepo || saveProblem) return;
     setStarting(true);
     setStartError(null);
     const body: NewRun = {
       name: name.trim() || t("My training"), dataset_id: datasetId, model_id: modelId, effort,
-      max_spend_usd: spendValue, hf_repo: hfRepo.trim() || null,
+      max_spend_usd: spendValue, hf_repo: hfRepo,
     };
     try {
       const run = await api<RunDetail>("/api/runs", { method: "POST", body: JSON.stringify(body) });
+      try { localStorage.setItem(HF_OWNER_KEY, hfRepo.split("/")[0]); } catch { /* private mode: no suggestion next time */ }
       router.push(`/runs/${run.id}`);
     } catch (e) {
       setStartError(e instanceof ApiError ? e.message : t("Something went wrong. Please try again."));
@@ -179,23 +214,41 @@ export function NewRunForm() {
         </div>
       </Step>
 
-      <Step n={4} title="Budget & saving" km="ថវិកា និងការរក្សាទុក" done={spendValue != null && !hfError} delay={0.18}
+      <Step n={4} title="Where to save your trained AI" km="កន្លែងរក្សាទុក AI ដែលបានបង្វឹក" done={!!hfRepo && !saveProblem} delay={0.18}
+        hint={t("The rented computer is wiped when the training ends, so your AI is saved to Hugging Face.")}>
+        {hfConnected === false ? (
+          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
+            <IconCloudOff size={18} className="shrink-0 text-neutral-500" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span>{t("Saving is not set up yet. Ask your admin to connect Hugging Face in Settings.")}</span>
+              <KmSub className="text-[11px] text-neutral-500">ការរក្សាទុកមិនទាន់បានរៀបចំនៅឡើយទេ</KmSub>
+            </span>
+            {role === "admin" && (
+              <Link href="/admin/settings" className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-sm ring-1 ring-neutral-200 hover:bg-neutral-100">
+                {t("Open settings")}<IconArrowRight size={14} />
+              </Link>
+            )}
+          </div>
+        ) : (
+          <Field label="Hugging Face repo" km="ឃ្លាំង Hugging Face" error={hfError ?? undefined}
+            hint={t("Written as owner/name. It is kept private.")}>
+            <Input value={hfTyped ?? suggestion} onChange={(e) => setHfTyped(e.target.value)}
+              placeholder={`my-team/${repoName(name) || "support-bot"}`} spellCheck={false} />
+          </Field>
+        )}
+      </Step>
+
+      <Step n={5} title="Your spending limit" km="ដែនកំណត់ចំណាយរបស់អ្នក" done={spendValue != null} delay={0.24}
         hint={t("You are never charged more than your limit.")}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Most this training may spend" km="ចំណាយច្រើនបំផុត"
-            error={!spend.ok || (spend.ok && spendValue == null) ? t("Enter an amount in dollars, for example 5.") : undefined}
-            hint={teamLimit != null ? t("It stops by itself before going over this. Your team allows up to {usd}.", { usd: usd(teamLimit) })
-              : t("It stops by itself before going over this.")}>
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-semibold text-neutral-500">$</span>
-              <Input inputMode="decimal" value={maxSpend} onChange={(e) => setMaxSpend(e.target.value)} className="pl-7 tabular-nums" />
-            </div>
-          </Field>
-          <Field label="Save to Hugging Face (optional)" km="រក្សាទុកទៅ Hugging Face" error={hfError ?? undefined}
-            hint={t("Leave empty to keep it here only.")}>
-            <Input value={hfRepo} onChange={(e) => setHfRepo(e.target.value)} placeholder="my-team/support-bot" spellCheck={false} />
-          </Field>
-        </div>
+        <Field label="Most this training may spend" km="ចំណាយច្រើនបំផុត" className="sm:max-w-xs"
+          error={!spend.ok || (spend.ok && spendValue == null) ? t("Enter an amount in dollars, for example 5.") : undefined}
+          hint={teamLimit != null ? t("It stops by itself before going over this. Your team allows up to {usd}.", { usd: usd(teamLimit) })
+            : t("It stops by itself before going over this.")}>
+          <div className="relative">
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-semibold text-neutral-500">$</span>
+            <Input inputMode="decimal" value={maxSpend} onChange={(e) => setMaxSpend(e.target.value)} className="pl-7 tabular-nums" />
+          </div>
+        </Field>
       </Step>
 
       <CostBar
@@ -204,7 +257,8 @@ export function NewRunForm() {
         estimating={estimating}
         error={current?.error ?? null}
         maxSpend={spendValue}
-        problem={hfError}
+        problem={saveProblem}
+        pending={saveWait}
         onStart={() => { setStartError(null); setConfirm(true); }}
       />
 
@@ -219,6 +273,7 @@ export function NewRunForm() {
               <Row k={t("Effort")} v={t(effortTitle)} />
               <Row k={t("Estimated cost")} v={`${usd(current.estimate.usd)} · ${formatDuration(current.estimate.hours, t, num)}`} strong />
               <Row k={t("Your limit")} v={usd(spendValue ?? 0)} />
+              <Row k={t("Saved to")} v={hfRepo} />
             </dl>
             <p className="text-[13px] leading-relaxed text-neutral-500">
               {t("It stops by itself if it ever reaches {cap}. The GPU is always switched off at the end, so nothing keeps charging.", { cap: usd(spendValue ?? 0) })}

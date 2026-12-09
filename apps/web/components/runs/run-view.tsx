@@ -6,7 +6,7 @@
 
 import {
   IconAlertTriangle, IconArrowLeft, IconChevronDown, IconCloudUpload, IconCpu, IconDownload,
-  IconExternalLink, IconMessages, IconPlayerStop, IconRefresh, IconWifiOff,
+  IconExternalLink, IconPlayerStop, IconRefresh, IconWifiOff,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
@@ -138,10 +138,13 @@ function ResultTile({ icon, title, children, href }: { icon: React.ReactNode; ti
     : <div className={cls}>{body}</div>;
 }
 
-function ReadyCard({ run }: { run: RunDetail }) {
+const isLink = (uri: string) => /^https?:\/\//i.test(uri);
+
+/** The finished run: only results people can open or download. A file left on the rented computer (e.g.
+ *  "/workspace/out/...") is gone once it is switched off, so it never gets a tile. */
+export function ReadyCard({ run }: { run: RunDetail }) {
   const { t, num } = useI18n();
-  const gguf = run.artifacts.find((a) => a.kind === "gguf");
-  const ggufHref = gguf && /^https?:\/\//.test(gguf.uri) ? gguf.uri : undefined;
+  const gguf = run.artifacts.find((a) => a.kind === "gguf" && isLink(a.uri));
   return (
     <Card className="relative flex flex-col gap-4 overflow-hidden p-5">
       <RomduolCorner className="pointer-events-none absolute -top-2 -right-2 w-32 opacity-90" />
@@ -158,13 +161,10 @@ function ReadyCard({ run }: { run: RunDetail }) {
           </ResultTile>
         )}
         {gguf && (
-          <ResultTile icon={<IconDownload />} title={t("File for your own computer")} href={ggufHref}>
+          <ResultTile icon={<IconDownload />} title={t("File for your own computer")} href={gguf.uri}>
             {gguf.size_bytes != null ? fileSize(gguf.size_bytes, num) : t("Size not known yet")}
           </ResultTile>
         )}
-        <ResultTile icon={<IconMessages />} title={t("Compare answers")}>
-          {t("Before/after answers arrive in a later update")}
-        </ResultTile>
       </div>
     </Card>
   );

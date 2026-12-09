@@ -10,6 +10,9 @@ const DEMO_NOTE = "Demo mode: no real GPU is rented and nothing is charged.";
 test("demo run: upload, see the price, start, watch it move, stop it", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, ADMIN);
+  // Saving is required, so Hugging Face must be connected. Demo mode only pretends to upload: this token never leaves.
+  const saved = await page.request.put("/api/settings/huggingface", { data: { fallback_token: "hf_demo_e2e_not_real" } });
+  expect(saved.ok()).toBe(true);
   await page.goto("/runs/new");
   await expect(page.getByRole("heading", { level: 1, name: "Start a new training" })).toBeVisible();
   await expect(page.getByText(DEMO_NOTE)).toBeVisible();
@@ -18,6 +21,7 @@ test("demo run: upload, see the price, start, watch it move, stop it", async ({ 
   await expect(page.getByText("12 conversations, ready")).toBeVisible();
   await page.getByRole("radio", { name: /Small & cheap/ }).click();
   await page.getByRole("radio", { name: /Quick/ }).click();
+  await page.getByLabel("Hugging Face repo").fill("demo-team/demo-support-bot");
 
   // A real price in dollars from the estimator, priced on the demo GPUs.
   const bar = page.getByTestId("cost-bar");

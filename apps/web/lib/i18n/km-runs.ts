@@ -65,8 +65,6 @@ export const KM_RUNS: Record<string, string> = {
   "Saved to Hugging Face": "បានរក្សាទុកនៅ Hugging Face",
   "File for your own computer": "ឯកសារសម្រាប់កុំព្យូទ័ររបស់អ្នកផ្ទាល់",
   "Size not known yet": "មិនទាន់ដឹងទំហំនៅឡើយទេ",
-  "Compare answers": "ប្រៀបធៀបចម្លើយ",
-  "Before/after answers arrive in a later update": "ចម្លើយមុន/ក្រោយ នឹងមកដល់ក្នុងការអាប់ដេតបន្ទាប់",
   "This training didn't finish": "ការបង្វឹកនេះមិនបានបញ្ចប់ទេ",
   "Training stopped": "ការបង្វឹកត្រូវបានបញ្ឈប់",
   "It cost {spent}. The rented computer has been switched off, so nothing more will be charged.":
