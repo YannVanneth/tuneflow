@@ -22,7 +22,8 @@ test("upload, choose, see price, start goes to run page", async ({ page }) => {
   await page.route("**/api/runs/run_a1b2c3**", (r) => r.fulfill({ json: r.request().url().includes("/events") ? [] : RUN_TRAINING }));
 
   await signIn(page, ADMIN);
-  await page.getByRole("link", { name: "Start a training" }).click();
+  // The simple form is no longer linked from Home; its address still works.
+  await page.goto("/runs/new");
   await expect(page).toHaveURL(/\/runs\/new$/);
   await expect(page.getByRole("heading", { level: 1, name: "Start a new training" })).toBeVisible();
 

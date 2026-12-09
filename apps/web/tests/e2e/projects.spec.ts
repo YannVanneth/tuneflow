@@ -38,7 +38,7 @@ test("pick a goal, see the canvas, see the price, start, land on the run page", 
   const project = await mockProject(page);
 
   await signIn(page, ADMIN);
-  await page.getByRole("link", { name: "Start a new project" }).click();
+  await page.getByRole("link", { name: /^(New project|Start your first project)$/ }).click();
   await expect(page).toHaveURL(/\/projects\/new$/);
   await expect(page.getByRole("heading", { level: 1, name: "What do you want your AI to do?" })).toBeVisible();
   await expect(page.getByRole("radio")).toHaveCount(5);

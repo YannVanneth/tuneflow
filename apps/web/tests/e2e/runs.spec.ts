@@ -14,11 +14,14 @@ async function mockRun(page: Page, run: typeof RUN_TRAINING) {
   });
 }
 
-test("runs list shows three runs with dollars", async ({ page }) => {
-  await page.route("**/api/runs", (route) => route.fulfill({ json: RUN_LIST }));
+// The list asks for 20 at a time with a status (/api/runs?limit=21&status=all).
+const LIST = /\/api\/runs(\?.*)?$/;
+
+test("trainings list shows three trainings with dollars", async ({ page }) => {
+  await page.route(LIST, (route) => route.fulfill({ json: RUN_LIST }));
   await signIn(page, ADMIN);
-  await page.getByRole("link", { name: "Runs" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Runs" })).toBeVisible();
+  await page.getByRole("link", { name: "Trainings" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Trainings" })).toBeVisible();
 
   const cards = page.getByRole("article");
   await expect(cards).toHaveCount(3);
@@ -30,7 +33,9 @@ test("runs list shows three runs with dollars", async ({ page }) => {
   await expect(training.getByRole("progressbar")).toBeVisible();
   await expect(cards.filter({ hasText: "Support bot v0" })).toContainText("$0.33 of $2.00");
   await expect(cards.filter({ hasText: "Brand voice test" })).toContainText("Didn't finish");
-  await expect(page.getByRole("link", { name: "New training" })).toHaveAttribute("href", "/runs/new");
+  // New trainings start from a project, never the simple form.
+  await expect(page.getByRole("link", { name: "Start a new project" })).toHaveAttribute("href", "/projects/new");
+  await expect(page.locator('a[href="/runs/new"]')).toHaveCount(0);
 
   await training.getByRole("link", { name: "Support bot v1" }).click();
   await expect(page).toHaveURL(new RegExp(`/runs/${RUN_TRAINING.id}$`));
@@ -123,7 +128,7 @@ test("ready run names the parts that could not be made", async ({ page }) => {
 test("runs list keeps refreshing after a failed fetch and says it is reconnecting", async ({ page }) => {
   test.setTimeout(60_000);
   let down = false;
-  await page.route("**/api/runs", (route) => (down ? route.fulfill({ status: 502, json: { detail: "down" } }) : route.fulfill({ json: RUN_LIST })));
+  await page.route(LIST, (route) => (down ? route.fulfill({ status: 502, json: { detail: "down" } }) : route.fulfill({ json: RUN_LIST })));
   await signIn(page, ADMIN);
   await page.goto("/runs");
   await expect(page.getByRole("article")).toHaveCount(3);
