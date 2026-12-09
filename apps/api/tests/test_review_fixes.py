@@ -207,6 +207,14 @@ SIGNED_IN |= {
     ("PUT", "/api/runs/{run_id}/compare/{idx}/vote"),
 }
 
+# M6/M7 chat playground (visibility and owner-only GPU start: test_playground.py).
+SIGNED_IN |= {
+    ("GET", "/api/runs/{run_id}/playground"),
+    ("POST", "/api/runs/{run_id}/playground/start"),
+    ("POST", "/api/runs/{run_id}/playground/chat"),
+    ("POST", "/api/runs/{run_id}/playground/stop"),
+}
+
 
 def _routes(app):
     # The OpenAPI document lists exactly the routes the app serves (FastAPI nests included routers).

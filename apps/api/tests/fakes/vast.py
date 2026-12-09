@@ -50,7 +50,17 @@ class FakeVast:
 
     def set_state(self, instance_id: int, state: InstanceState) -> None:
         i = self.instances[instance_id]
-        self.instances[instance_id] = InstanceInfo(i.id, i.label, state, i.dph_usd)
+        self.instances[instance_id] = InstanceInfo(
+            i.id, i.label, state, i.dph_usd, public_ip=i.public_ip, ports=i.ports
+        )
+
+    def set_endpoint(self, instance_id: int, public_ip: str, port: int, container_port: str = "8000/tcp") -> None:
+        i = self.instances[instance_id]
+        ports = dict(i.ports or {})
+        ports[container_port] = port
+        self.instances[instance_id] = InstanceInfo(
+            i.id, i.label, i.state, i.dph_usd, public_ip=public_ip, ports=ports
+        )
 
     def add_stray(self, label: str, dph_usd: float = 0.5) -> int:
         """An instance this app did not record (e.g. left over after a crash)."""

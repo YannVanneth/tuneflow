@@ -46,6 +46,8 @@ class InstanceInfo:
     label: str
     state: InstanceState
     dph_usd: float
+    public_ip: str | None = None
+    ports: dict[str, int] | None = None
 
 
 VastErrorCode = Literal["auth", "insufficient_credit", "offer_gone", "unavailable", "unknown"]

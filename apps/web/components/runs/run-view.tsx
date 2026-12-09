@@ -6,7 +6,7 @@
 
 import {
   IconAlertTriangle, IconArrowLeft, IconChevronDown, IconCloudUpload, IconColumns2, IconCpu, IconDownload,
-  IconExternalLink, IconInfoCircle, IconPlayerStop, IconRefresh, IconWifiOff,
+  IconExternalLink, IconInfoCircle, IconMessageChatbot, IconPlayerStop, IconRefresh, IconWifiOff,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -215,9 +215,17 @@ function WhatNext({ run }: { run: RunDetail }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
+          <p className="text-xs text-neutral-500">
+            {t("Try chatting with your trained AI right in the browser, for free or on a fast GPU.")}
+          </p>
+          <LinkButton href={`/runs/${run.id}/chat`} variant="primary">
+            <IconMessageChatbot />{t("Chat with it")}
+          </LinkButton>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
           <p className="text-xs text-neutral-500">{t("Change the examples or the steps, then train again. You see the price first.")}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <LinkButton href={`/runs/${run.id}/compare`} variant="primary"><IconColumns2 />{t("Compare answers")}</LinkButton>
+            <LinkButton href={`/runs/${run.id}/compare`} variant="secondary"><IconColumns2 />{t("Compare answers")}</LinkButton>
             <LinkButton href={again} variant="secondary"><IconRefresh />{t("Train again")}</LinkButton>
           </div>
         </div>

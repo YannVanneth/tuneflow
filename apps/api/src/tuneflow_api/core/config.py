@@ -11,6 +11,7 @@ DEFAULT_DATABASE_URL = os.environ.get(
 )
 DEFAULT_REDIS_URL = os.environ.get("TUNEFLOW_REDIS_URL", "redis://redis:6379/0")
 TUNNEL_METRICS_URL = os.environ.get("TUNEFLOW_TUNNEL_METRICS_URL", "http://tunnel:2000")
+PLAYGROUND_LLAMA_URL = os.environ.get("TUNEFLOW_PLAYGROUND_LLAMA_URL", "http://llama:8080")
 
 # GPU demo mode, for trying the whole flow with no Vast.ai account: nothing is rented and nothing is charged.
 # Only the literal "1" turns it on (docker-compose.demo.yml); it is never on by default.

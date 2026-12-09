@@ -305,3 +305,34 @@ class RunCompareRow(Base):
     before: Mapped[str] = mapped_column(Text)
     after: Mapped[str] = mapped_column(Text)
     vote: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)  # before | after | same
+
+
+# --- M6/M7: browser chat playground (CPU GGUF and short-lived GPU sessions) -------------------------------
+
+
+class PlaygroundSession(Base):
+    """One chat session for a finished run. CPU sessions are free and one-at-a-time per server; GPU sessions
+    rent a short-lived Vast.ai machine (<= 15 min), count toward the owner's monthly budget, and must always
+    be torn down. Backend URL and bearer token stay server-side and are never returned to the browser."""
+
+    __tablename__ = "playground_sessions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # "pg_" + hex
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(10))  # cpu | gpu
+    status: Mapped[str] = mapped_column(String(20), default="starting", index=True)  # starting|ready|stopped|failed|destroy_failed
+    model_name: Mapped[str | None] = mapped_column(String(255), nullable=True)  # model id sent to llama/vLLM
+    backend_url: Mapped[str | None] = mapped_column(Text, nullable=True)  # server-side only, never exposed
+    backend_token_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)  # Fernet ciphertext
+    vast_instance_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    label: Mapped[str | None] = mapped_column(String(100), nullable=True)  # "tuneflow-<install>-pg_<hex>"
+    gpu_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    dph_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    max_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    spent_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
