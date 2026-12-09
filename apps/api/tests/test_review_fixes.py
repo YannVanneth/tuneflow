@@ -178,6 +178,10 @@ SIGNED_IN = {("GET", "/api/auth/me"), ("GET", "/api/settings/status"),
              # Runner routes take a per-run token, not a session (tested in test_runner_callbacks.py).
              ("POST", "/api/runner/runs/{run_id}/events"), ("GET", "/api/runner/runs/{run_id}/data")}
 SIGNED_IN |= {("GET", "/api/models"), ("POST", "/api/runs/estimate")}  # members price their own runs
+# M4 builds: members make examples from their own files (ownership is tested in test_builds_api.py).
+SIGNED_IN |= {(m, "/api/builds" + p) for m, p in [
+    ("POST", ""), ("GET", ""), ("GET", "/{build_id}"), ("DELETE", "/{build_id}"), ("POST", "/{build_id}/sources"),
+    ("POST", "/{build_id}/sources/url"), ("DELETE", "/{build_id}/sources/{source_id}")]}
 
 
 def _routes(app):

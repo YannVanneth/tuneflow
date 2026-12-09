@@ -12,6 +12,7 @@ from tuneflow_api.login_limiter import LoginLimiter
 from tuneflow_api.routers import (
     admin,
     auth,
+    builds,
     datasets,
     estimates,
     runner,
@@ -57,6 +58,7 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
         app.include_router(module.router)
     app.include_router(estimates.router)
     app.include_router(datasets.router)
+    app.include_router(builds.router)
     app.include_router(runs.router)
     app.include_router(runner.router)
 
