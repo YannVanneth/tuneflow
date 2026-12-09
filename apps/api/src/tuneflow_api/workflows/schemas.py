@@ -118,6 +118,7 @@ class WorkflowSummary(BaseModel):
     template_id: TemplateId
     n_runs: int
     last_run_id: str | None = None
+    owner_name: str = ""  # who made it (admins see everyone's projects)
     created_at: datetime
     updated_at: datetime
 

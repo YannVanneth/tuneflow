@@ -100,7 +100,9 @@ def _runs_of(db, workflow_id: str):
 def _summary_fields(db, wf: Workflow) -> dict:
     n_runs = db.scalar(select(func.count()).select_from(WorkflowRun).where(WorkflowRun.workflow_id == wf.id))
     last = db.execute(_runs_of(db, wf.id).limit(1)).first()
+    owner = db.get(User, wf.user_id)
     return {"id": wf.id, "name": wf.name, "template_id": wf.template_id, "n_runs": n_runs or 0,
+            "owner_name": (owner.name or owner.email) if owner else "",
             "last_run_id": last.Run.id if last else None, "created_at": _aware(wf.created_at), "updated_at": _aware(wf.updated_at)}
 
 

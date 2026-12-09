@@ -2,7 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -76,11 +76,28 @@ def run_limits(user: CurrentUser, db: DbSession, settings: Settings) -> RunLimit
                      remaining_budget_usd=available_budget_usd(db, user), demo_gpu=config.DEMO_GPU)
 
 
+# The status filter of the trainings list, in the words the page uses.
+StatusFilter = Literal["all", "running", "done", "failed", "stopped"]
+STATUS_GROUPS: dict[str, list[str]] = {
+    "running": list(ACTIVE_PHASES), "done": ["ready"], "failed": ["failed"], "stopped": ["cancelled"],
+}
+
+
 @router.get("", response_model=list[RunSummary])
-def list_runs(user: CurrentUser, db: DbSession):
+def list_runs(user: CurrentUser, db: DbSession,
+              limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+              offset: Annotated[int, Query(ge=0)] = 0,
+              status: StatusFilter = "all"):
+    """Newest first. Without parameters: every training (the old behaviour). The page asks for 20 at a time."""
     q = select(Run).order_by(Run.created_at.desc(), Run.id.desc())
     if user.role != "admin":
         q = q.where(Run.user_id == user.id)
+    if status != "all":
+        q = q.where(Run.status.in_(STATUS_GROUPS[status]))
+    if offset:
+        q = q.offset(offset)
+    if limit is not None:
+        q = q.limit(limit)
     return [run_summary(db, r) for r in db.scalars(q)]
 
 
