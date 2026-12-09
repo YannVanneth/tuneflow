@@ -6,9 +6,9 @@ Auto. Edges are drawn by people for readability; the order of steps comes from t
 """
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from tuneflow_api.autopilot import Decision
 from tuneflow_api.runs.schemas import Estimate
@@ -165,3 +165,73 @@ class StartRequest(BaseModel):
 
 # Start returns runs.schemas.RunSummary. If the price went up by more than 5% since the person saw it, it answers
 # 409 with a plain message and nothing is rented.
+
+
+# --- AI helper -------------------------------------------------------------------------------------------------
+# People describe what they want in their own words; the AI proposes edits ("ops") to the canvas. The server checks
+# every op with the same rules as PUT and drops the ones that are not allowed. Nothing is saved or started: the
+# person presses Apply (the web PUTs graph_after) or Undo.
+
+AssistantRole = Literal["user", "assistant"]
+
+
+class AssistantMessage(BaseModel):
+    role: AssistantRole
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AddStepOp(BaseModel):
+    op: Literal["add_step"] = "add_step"
+    type: NodeTypeId
+    after: str | None = None  # placed after this step (or last) and connected
+    config: dict[str, Any] = {}
+
+
+class RemoveStepOp(BaseModel):
+    op: Literal["remove_step"] = "remove_step"
+    node_id: str
+
+
+class SetConfigOp(BaseModel):
+    op: Literal["set_config"] = "set_config"
+    node_id: str
+    config: dict[str, Any]  # merged into the step's config; null = Auto
+
+
+class RenameProjectOp(BaseModel):
+    op: Literal["rename_project"] = "rename_project"
+    name: str = Field(min_length=1, max_length=100)
+
+
+GraphOp = Annotated[AddStepOp | RemoveStepOp | SetConfigOp | RenameProjectOp, Field(discriminator="op")]
+
+
+class AssistantRequest(BaseModel):
+    messages: list[AssistantMessage] = Field(min_length=1, max_length=30)  # the last one is the person's
+    graph: Graph  # the canvas as it is now, unsaved edits included
+
+    @model_validator(mode="after")
+    def _last_is_the_person(self) -> "AssistantRequest":
+        if self.messages[-1].role != "user":
+            raise ValueError("the last message must be the person's")
+        return self
+
+
+class AssistantReply(BaseModel):
+    reply: str = Field(max_length=1200)  # plain words
+    ops: list[GraphOp]  # proposed edits, may be empty
+    graph_after: Graph | None = None  # the graph with the ops applied and validated; None when ops is empty
+    problems: list[Problem] = []  # the check of graph_after
+    cost_usd: float = 0.0
+
+
+class DraftRequest(BaseModel):
+    description: str = Field(min_length=3, max_length=2000)
+
+
+class DraftReply(BaseModel):
+    reply: str = Field(max_length=1200)
+    template_id: TemplateId
+    name: str = Field(min_length=1, max_length=100)
+    graph: Graph
+    cost_usd: float = 0.0

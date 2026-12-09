@@ -104,3 +104,28 @@ def test_new_run_accepts_auto_and_old_shape():
     old = run_schemas.NewRun(name="a", dataset_id="d", model_id="qwen-2.5-7b", effort="quick", max_spend_usd=2)
     assert old.style == "facts" and old.advanced == AdvancedSettings()
     assert run_schemas.NewRun(name="a", dataset_id="d", model_id="auto", max_spend_usd=2).model_id == "auto"
+
+
+# --- AI helper (M5 Task 7) ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "model",
+    [schemas.AssistantMessage, schemas.AssistantRequest, schemas.AssistantReply, schemas.DraftRequest,
+     schemas.DraftReply, schemas.AddStepOp, schemas.RemoveStepOp, schemas.SetConfigOp, schemas.RenameProjectOp],
+    ids=lambda m: m.__name__,
+)
+def test_assistant_ts_mirror(model):
+    assert ts_fields(model.__name__) == set(model.model_fields)
+
+
+def test_graph_op_ts_union():
+    m = re.search(r"export type GraphOp =(.*?);", TS, re.DOTALL)
+    assert m, "GraphOp missing"
+    members = typing.get_args(typing.get_args(schemas.GraphOp)[0])
+    assert set(re.findall(r"\b(\w+Op)\b", m.group(1))) == {c.__name__ for c in members}
+    for c in members:  # each member's "op" is a single literal, the same in the TS interface
+        op = typing.get_args(c.model_fields["op"].annotation)[0]
+        body = re.search(r"export interface " + c.__name__ + r" \{(.*?)\n\}", TS, re.DOTALL).group(1)
+        assert re.search(r'^\s+op: "' + op + r'";', body, re.MULTILINE), c.__name__
+    assert ts_union("AssistantRole") == set(typing.get_args(schemas.AssistantRole))

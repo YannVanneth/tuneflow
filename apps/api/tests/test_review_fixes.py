@@ -192,7 +192,9 @@ SIGNED_IN |= {(m, "/api/builds/{build_id}" + p) for m, p in [
 SIGNED_IN |= {("GET", "/api/node-types"), ("GET", "/api/templates")}
 SIGNED_IN |= {(m, "/api/workflows" + p) for m, p in [
     ("POST", ""), ("GET", ""), ("GET", "/{workflow_id}"), ("PUT", "/{workflow_id}"), ("DELETE", "/{workflow_id}"),
-    ("POST", "/{workflow_id}/check"), ("POST", "/{workflow_id}/start")]}
+    ("POST", "/{workflow_id}/check"), ("POST", "/{workflow_id}/start"),
+    # The AI helper (ownership: test_workflows_assistant.py).
+    ("POST", "/draft"), ("POST", "/{workflow_id}/assistant")]}
 
 
 def _routes(app):

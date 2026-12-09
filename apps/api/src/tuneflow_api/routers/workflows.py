@@ -8,22 +8,30 @@ stored copy before anything is rented.
 import asyncio
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, select
 
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
+from tuneflow_api.llm.factory import demo_on, get_llm
+from tuneflow_api.llm.types import LlmClient, LlmError
 from tuneflow_api.models import Run, User, Workflow, WorkflowRun
 from tuneflow_api.routers.estimates import Vast
 from tuneflow_api.routers.runs import EnqueueDep
 from tuneflow_api.runs.create import RunRefused, create_run_for, money
 from tuneflow_api.runs.schemas import NewRun, RunSummary
 from tuneflow_api.runs.views import run_summary
+from tuneflow_api.workflows import assistant
 from tuneflow_api.workflows.check import check_graph
 from tuneflow_api.workflows.registry import NODE_TYPES, TEMPLATES
 from tuneflow_api.workflows.schemas import (
+    AssistantReply,
+    AssistantRequest,
     CheckRequest,
     CheckResult,
+    DraftReply,
+    DraftRequest,
     Graph,
     NewWorkflow,
     NodeType,
@@ -45,6 +53,20 @@ SAME_START_WINDOW = timedelta(seconds=10)  # a second Start of the same graph wi
 # One Start at a time per project, so two tabs (or a double-click) cannot both pass the "already started?" check
 # while the first is still asking Vast.ai for prices. The API runs as one process (docker/api: one uvicorn worker).
 _start_locks: dict[str, asyncio.Lock] = {}
+
+
+def get_assistant_llm(settings: Settings) -> LlmClient | None:
+    """The connected AI for the AI helper; None in demo mode (the demo helper answers, for free). Tests override
+    this with FakeLlm."""
+    if demo_on():
+        return None
+    try:
+        return get_llm(settings)
+    except LlmError:
+        raise HTTPException(400, assistant.ASSISTANT_ERRORS["llm_not_connected"]) from None
+
+
+AssistantLlm = Annotated[LlmClient | None, Depends(get_assistant_llm)]
 
 
 def price_rose_message(usd_high: float) -> str:
@@ -185,3 +207,31 @@ async def start_workflow(workflow_id: str, body: StartRequest, user: CurrentUser
         db.add(WorkflowRun(run_id=run.id, workflow_id=wf.id, graph_json=wf.graph_json))
         db.commit()
         return run_summary(db, run)
+
+
+@router.post("/workflows/draft", response_model=DraftReply)
+async def draft_workflow(body: DraftRequest, user: CurrentUser, db: DbSession, settings: Settings,
+                         llm: AssistantLlm) -> DraftReply:
+    """Describe a project in your own words: the AI picks the template and fills in the steps. Nothing is saved:
+    the web creates the project from the template and saves this graph."""
+    try:
+        return await assistant.draft(db, user, settings, llm, body.description)
+    except assistant.AssistantRefused as exc:
+        raise HTTPException(exc.status, exc.message) from None
+
+
+@router.post("/workflows/{workflow_id}/assistant", response_model=AssistantReply)
+async def ask_assistant(workflow_id: str, body: AssistantRequest, user: CurrentUser, db: DbSession,
+                        settings: Settings, vast: Vast, llm: AssistantLlm) -> AssistantReply:
+    """The AI helper's reply and proposed edits to the canvas as sent. Nothing is saved or started: the person
+    presses Apply (the web PUTs graph_after) or Undo."""
+    wf = _visible(db, user, workflow_id)
+    graph = _graph_or_422(body.graph)
+    try:
+        reply = await assistant.assist(db, user, settings, llm, name=wf.name, graph=graph,
+                                       messages=body.messages)
+    except assistant.AssistantRefused as exc:
+        raise HTTPException(exc.status, exc.message) from None
+    if reply.graph_after is not None:
+        reply.problems = (await check_graph(db, user, settings, vast, reply.graph_after)).result.problems
+    return reply
