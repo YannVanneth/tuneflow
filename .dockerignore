@@ -1,0 +1,17 @@
+# Keep build contexts small and free of local state and secrets.
+.git
+.claude
+.superpowers
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/data
+**/test-results
+**/playwright-report
+**/.env
+**/.env.*
+docs
