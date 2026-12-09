@@ -316,3 +316,33 @@ def test_stderr_is_redacted_before_it_is_cut(tmp_path, monkeypatch, llama_dir, n
     with pytest.raises(RunnerError) as exc:
         export_mod.export_gguf(ctx)
     no_secret_part(secret, exc.value.detail)
+
+
+def test_llama_cpp_steps_have_time_limits(tmp_path, monkeypatch, llama_dir):
+    ctx = make_ctx(tmp_path, gguf=["q4_k_m"])
+    timeouts = []
+    fake = FakeRun()
+
+    def run(cmd, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(export_mod.subprocess, "run", run)
+    export_mod.export_gguf(ctx)
+    assert timeouts == [export_mod.CONVERT_TIMEOUT_S, export_mod.QUANTIZE_TIMEOUT_S]
+    assert export_mod.CONVERT_TIMEOUT_S == 2 * 3600
+    assert export_mod.QUANTIZE_TIMEOUT_S == 3600
+
+
+def test_a_hung_llama_cpp_step_times_out(tmp_path, monkeypatch, llama_dir):
+    ctx = make_ctx(tmp_path, gguf=["q4_k_m"])
+    monkeypatch.setattr(export_mod, "CONVERT_TIMEOUT_S", 0.5)
+    hang = tmp_path / "hang.py"
+    hang.write_text("import time\ntime.sleep(30)\n")
+    monkeypatch.setattr(export_mod, "convert_python", lambda llama: sys.executable)
+    monkeypatch.setattr(export_mod, "llama_cpp_dir", lambda: tmp_path)
+    (tmp_path / "convert_hf_to_gguf.py").write_text(hang.read_text())
+    with pytest.raises(RunnerError) as exc:
+        export_mod.export_gguf(ctx)
+    assert exc.value.code == "unknown"
+    assert "timed out" in exc.value.detail

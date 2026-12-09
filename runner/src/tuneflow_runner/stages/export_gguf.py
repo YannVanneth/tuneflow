@@ -17,6 +17,9 @@ from tuneflow_runner.redact import Redactor
 
 DEFAULT_LLAMA_CPP_DIR = Path("/opt/llama.cpp")
 STDERR_TAIL_CHARS = 2000
+# A hung llama.cpp step would keep a paid GPU running: cap each one.
+CONVERT_TIMEOUT_S = 2 * 3600.0
+QUANTIZE_TIMEOUT_S = 3600.0
 
 
 def llama_cpp_dir() -> Path:
@@ -35,16 +38,18 @@ def convert_python(llama: Path) -> str:
     return str(venv_python) if venv_python.exists() else sys.executable
 
 
-def _run(cmd: list[str], redact: Callable[[str], str] = str) -> None:
+def _run(cmd: list[str], timeout: float, redact: Callable[[str], str] = str) -> None:
+    script = len(cmd) > 1 and cmd[1].endswith(".py")
+    name = Path(cmd[1] if script else cmd[0]).name
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RunnerError("unknown", f"{name} timed out after {timeout:g} s") from None
     except OSError as exc:
         raise RunnerError("unknown", f"could not start {Path(cmd[0]).name}: {exc}") from exc
     if proc.returncode != 0:
         # Redact before cutting: a cut could split a secret so it no longer matches.
         tail = redact((proc.stderr or proc.stdout or "").strip())[-STDERR_TAIL_CHARS:]
-        script = len(cmd) > 1 and cmd[1].endswith(".py")
-        name = Path(cmd[1] if script else cmd[0]).name
         raise RunnerError("unknown", f"{name} exited with {proc.returncode}: {tail}")
 
 
@@ -105,6 +110,7 @@ def export_gguf(ctx: RunContext) -> None:
                 "--outfile",
                 str(f16),
             ],
+            CONVERT_TIMEOUT_S,
             redact,
         )
 
@@ -117,6 +123,7 @@ def export_gguf(ctx: RunContext) -> None:
         ctx.reporter.log(f"Quantizing to {quant}")
         _run(
             [str(llama / "build" / "bin" / "llama-quantize"), str(f16), str(target), quant.upper()],
+            QUANTIZE_TIMEOUT_S,
             redact,
         )
         files.append(target)
