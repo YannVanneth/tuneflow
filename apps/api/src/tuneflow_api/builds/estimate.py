@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tuneflow_api.builds.prompts import MAX_PER_CHUNK, examples_per_chunk, system_prompt
@@ -23,7 +23,7 @@ from tuneflow_api.estimator import count_tokens
 from tuneflow_api.llm import demo as demo_llm
 from tuneflow_api.llm.factory import demo_on, llm_model, llm_price
 from tuneflow_api.models import BuildChunk, BuildSource, DatasetBuild, User
-from tuneflow_api.runs.budget import available_budget_usd, month_start
+from tuneflow_api.runs.budget import available_budget_usd
 from tuneflow_api.settings_service import SettingsService
 
 # Output size of one example, by goal (the JSON around it included).
@@ -36,6 +36,20 @@ CHARS_PER_PAGE = 3000  # for files with no page count (text, web pages)
 CONCURRENCY = 4
 SECONDS_PER_CALL = 30.0
 BUDGET_EPSILON = 1e-9
+
+
+# The sentences of GenEstimate.explanations. The web translates them by template ({name} placeholders), so a
+# change here needs its Khmer in apps/web/lib/i18n/km-builds.ts (tests/test_server_strings.py checks it).
+EXPLAIN: dict[str, str] = {
+    "parts": "About {per_chunk} examples from each of {parts} parts of your files ({pages} pages in all).",
+    "some_parts": "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
+    "need_more_files": "Your files have enough text for about {n} examples. Add more files for more.",
+    "demo": "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
+    "no_price": ("The price of the AI model {model} isn't known, so the cost shows as $0. "
+                 "Your admin can enter its price in Settings."),
+    "priced": "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.",
+    "over_budget": "This is more than the ${left} left in your monthly budget.",
+}
 
 
 @dataclass
@@ -56,18 +70,6 @@ class GenPlan:
                    cap_usd=float(d["cap_usd"]),
                    call_high_usd={int(k): float(v) for k, v in (d.get("call_high_usd") or {}).items()},
                    max_tokens=int(d.get("max_tokens", 8000)))
-
-
-def llm_spent_this_month(db: Session, user_id: int) -> float:
-    """What making examples cost this person this month (builds created since the 1st, UTC)."""
-    total = db.scalar(select(func.coalesce(func.sum(DatasetBuild.gen_cost_usd), 0.0)).where(
-        DatasetBuild.user_id == user_id, DatasetBuild.created_at >= month_start()))
-    return float(total or 0.0)
-
-
-def budget_left_usd(db: Session, user: User) -> float:
-    """The monthly budget left for AI spend: the GPU figure (runs/budget.py) less this month's AI spend."""
-    return max(0.0, round(available_budget_usd(db, user) - llm_spent_this_month(db, user.id), 2))
 
 
 def pick_chunks(chunk_ids: list[int], n: int) -> list[int]:
@@ -113,27 +115,23 @@ def make_estimate(db: Session, build: DatasetBuild, user: User, settings: Settin
                                                    BuildSource.status == "ready")).all()
     n_pages = sum(s.n_pages or max(1, math.ceil(s.n_chars / CHARS_PER_PAGE)) for s in sources)
     seconds = (demo_llm.PAUSE_SECONDS if demo_on() else SECONDS_PER_CALL) * math.ceil(len(used) / CONCURRENCY)
-    left = budget_left_usd(db, user)
+    left = available_budget_usd(db, user)  # GPU and AI spend and holds together (runs/budget.py)
     n_examples = per_chunk * len(used)
 
-    explanations = [(f"About {per_chunk} examples from each of {len(used)} parts of your files "
-                    f"({n_pages} pages in all).")]
+    explanations = [EXPLAIN["parts"].format(per_chunk=per_chunk, parts=len(used), pages=n_pages)]
     if len(used) < n_chunks:
-        explanations.append(f"Only {len(used)} of the {n_chunks} parts are used, to make about the number of "
-                            f"examples you asked for.")
+        explanations.append(EXPLAIN["some_parts"].format(used=len(used), total=n_chunks))
     elif target > MAX_PER_CHUNK * n_chunks:
-        explanations.append(f"Your files have enough text for about {n_examples} examples. Add more files for more.")
+        explanations.append(EXPLAIN["need_more_files"].format(n=n_examples))
     if demo_on():
-        explanations.append("Demo mode: a built-in demo AI writes the examples, so nothing is charged.")
+        explanations.append(EXPLAIN["demo"])
     elif price is None:
-        explanations.append(f"The price of the AI model {model} isn't known, so the cost shows as $0. "
-                            f"Your admin can enter its price in Settings.")
+        explanations.append(EXPLAIN["no_price"].format(model=model))
     else:
-        explanations.append(f"The AI model {model} writes the examples. It stops before the cost would go over "
-                            f"${min(usd_high * CAP_ROOM, left):.2f}.")
+        explanations.append(EXPLAIN["priced"].format(model=model, usd=f"{min(usd_high * CAP_ROOM, left):.2f}"))
     fits = usd_high <= left + BUDGET_EPSILON
     if not fits:
-        explanations.append(f"This is more than the ${left:.2f} left in your monthly budget.")
+        explanations.append(EXPLAIN["over_budget"].format(left=f"{left:.2f}"))
 
     usd, usd_high = round(usd, 4), round(usd_high, 4)
     est = GenEstimate(

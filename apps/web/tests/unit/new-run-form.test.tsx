@@ -24,6 +24,26 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("new-run form", () => {
+  it("a dataset id from the link is already chosen", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/models") return json(MODELS);
+      if (url === "/api/runs/estimate") return json(ESTIMATE);
+      if (url === `/api/datasets/${DATASET.id}`) return json(DATASET);
+      return json({ detail: "not mocked" }, 404);
+    }));
+    render(<NewRunForm datasetId={DATASET.id} />);
+    expect(await screen.findByText("640 conversations, ready")).toBeInTheDocument();
+  });
+
+  it("a dataset id that can't be found says so plainly", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/models") return json(MODELS);
+      return json({ detail: "That training file could not be found. It may have been deleted." }, 404);
+    }));
+    render(<NewRunForm datasetId="ds_gone" />);
+    expect(await screen.findByText("That training file could not be found. It may have been deleted.")).toBeInTheDocument();
+  });
+
   it("start button disabled until file ready", async () => {
     render(<NewRunForm />);
     await screen.findByText("Small & cheap");

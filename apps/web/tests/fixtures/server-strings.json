@@ -1,0 +1,39 @@
+{
+  "build_errors": [
+    "This kind of file can't be read. Use PDF, Word (.docx), Excel (.xlsx), CSV, text or web pages.",
+    "This file is too big. Files can be up to 50 MB.",
+    "No text could be found in this file.",
+    "This PDF looks like scanned pictures of pages, so its text can't be read yet. Try a PDF with real text.",
+    "This file is protected with a password. Remove the password and upload it again.",
+    "That web page could not be opened. Check the address and try again.",
+    "That address points inside your own network, so it can't be used.",
+    "Making examples needs an AI provider. Ask your admin to connect one in Settings.",
+    "The AI provider did not accept the saved key. Ask your admin to check it in Settings.",
+    "The AI provider is busy right now. Try again in a few minutes.",
+    "The AI provider declined to write examples from some of this text.",
+    "Making these examples would go over your monthly budget. Ask your admin to raise it.",
+    "No examples could be made from these files. Try adding more files with more text.",
+    "Something went wrong while making examples. Try again; nothing more will be charged."
+  ],
+  "estimate_explanations": [
+    "About {per_chunk} examples from each of {parts} parts of your files ({pages} pages in all).",
+    "Only {used} of the {total} parts are used, to make about the number of examples you asked for.",
+    "Your files have enough text for about {n} examples. Add more files for more.",
+    "Demo mode: a built-in demo AI writes the examples, so nothing is charged.",
+    "The price of the AI model {model} isn't known, so the cost shows as $0. Your admin can enter its price in Settings.",
+    "The AI model {model} writes the examples. It stops before the cost would go over ${usd}.",
+    "This is more than the ${left} left in your monthly budget."
+  ],
+  "build_routes": [
+    "Add some files with text first. Their text is still being read, or none could be found.",
+    "Each example needs a question from the person followed by an answer, taking turns, and no message may be empty.",
+    "Examples are already being made, or were made, for this set. Start a new one to make more.",
+    "Files can't be added or removed while examples are being made or checked.",
+    "Only {n} examples are ready to use. Training needs at least {min}: keep more examples (thumbs-down examples and test questions are not used for training), or make more.",
+    "That file could not be found. It may have been removed already.",
+    "That set of examples could not be found.",
+    "The app's background worker isn't reachable right now. Wait a minute and try again.",
+    "This works once the examples are made and ready to check.",
+    "We couldn't find that example. It may have been deleted."
+  ]
+}

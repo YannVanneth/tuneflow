@@ -97,4 +97,5 @@ export const KM_NEW_RUN: Record<string, string> = {
   "It stops by itself if it ever reaches {cap}. The GPU is always switched off at the end, so nothing keeps charging.":
     "វានឹងឈប់ដោយខ្លួនឯង ប្រសិនបើវាដល់ {cap}។ GPU តែងតែត្រូវបានបិទនៅចុងបញ្ចប់ ដូច្នេះគ្មានអ្វីបន្តគិតថ្លៃទេ។",
   "Yes, start ({usd})": "បាទ/ចាស ចាប់ផ្តើម ({usd})",
+  "That training file could not be found. It may have been deleted.": "រកមិនឃើញឯកសារបង្វឹកនោះទេ។ ប្រហែលជាវាត្រូវបានលុប។",
 };

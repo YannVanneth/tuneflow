@@ -1,11 +1,19 @@
-"""Money already spent, for the per-user monthly budget."""
+"""The per-user monthly budget: the one place that counts what is spent and held back, for GPU runs and for
+making training examples with an AI alike.
+
+- spent: GPU spend of runs created this month + AI spend of builds created this month (UTC);
+- held: what active runs may still spend (cap - spent) + what builds making examples may still spend
+  (their hold - spent so far);
+- available = budget - spent - held. Every check (run estimate, starting a run, pricing and making examples)
+  uses it, so two things started at once can never both spend the same money.
+"""
 
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tuneflow_api.models import Run, User
+from tuneflow_api.models import BuildBudgetHold, DatasetBuild, Run, User
 from tuneflow_api.runs.schemas import ACTIVE_PHASES
 
 
@@ -14,7 +22,7 @@ def month_start(now: datetime | None = None) -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
-def spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
+def gpu_spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
     """GPU spend of this person's runs created since the 1st of this month (UTC)."""
     total = db.scalar(
         select(func.coalesce(func.sum(Run.spent_usd), 0.0)).where(
@@ -24,22 +32,55 @@ def spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> 
     return float(total or 0.0)
 
 
+def llm_spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
+    """What making examples cost this person this month (builds created since the 1st, UTC)."""
+    total = db.scalar(
+        select(func.coalesce(func.sum(DatasetBuild.gen_cost_usd), 0.0)).where(
+            DatasetBuild.user_id == user_id, DatasetBuild.created_at >= month_start(now)
+        )
+    )
+    return float(total or 0.0)
+
+
+def spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
+    """GPU and AI spend together."""
+    return gpu_spent_this_month(db, user_id, now) + llm_spent_this_month(db, user_id, now)
+
+
 def remaining_budget_usd(db: Session, user: User, now: datetime | None = None) -> float:
     return max(0.0, round(user.monthly_budget_usd - spent_this_month(db, user.id, now), 2))
 
 
 def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None) -> float:
-    """Money this person's other active runs may still spend (cap - spent so far)."""
+    """Money this person's other active runs (cap - spent so far) and builds still making examples (hold -
+    spent so far) may still spend."""
     q = select(func.coalesce(func.sum(Run.cost_cap_usd - Run.spent_usd), 0.0)).where(
         Run.user_id == user_id, Run.status.in_(ACTIVE_PHASES)
     )
     if exclude_run_id:
         q = q.where(Run.id != exclude_run_id)
-    return max(0.0, float(db.scalar(q) or 0.0))
+    runs = max(0.0, float(db.scalar(q) or 0.0))
+    held = db.execute(
+        select(BuildBudgetHold.usd, DatasetBuild.gen_cost_usd)
+        .join(DatasetBuild, DatasetBuild.id == BuildBudgetHold.build_id)
+        .where(BuildBudgetHold.user_id == user_id, DatasetBuild.status == "generating")
+    ).all()
+    return runs + sum(max(0.0, usd - (spent or 0.0)) for usd, spent in held)
+
+
+def hold_for_build(db: Session, build: DatasetBuild, usd: float) -> None:
+    """Hold `usd` of the owner's budget while `build` makes examples (replacing any earlier hold). The caller
+    commits, in the same transaction that marks the build `generating`."""
+    hold = db.get(BuildBudgetHold, build.id)
+    if hold is None:
+        db.add(BuildBudgetHold(build_id=build.id, user_id=build.user_id, usd=usd))
+    else:
+        hold.usd, hold.user_id = usd, build.user_id
 
 
 def available_budget_usd(db: Session, user: User, *, exclude_run_id: str | None = None) -> float:
-    """Monthly budget left once every other active run is allowed to reach its cap. The one figure the
-    estimate, GET /api/runs/limits and starting a run all use."""
+    """Monthly budget left once every other active run and example-making build is allowed to reach its cap.
+    The one figure the run estimate, GET /api/runs/limits, starting a run, and pricing and making examples
+    all use."""
     left = remaining_budget_usd(db, user) - reserved_usd(db, user.id, exclude_run_id=exclude_run_id)
     return max(0.0, round(left, 2))

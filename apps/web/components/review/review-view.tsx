@@ -82,7 +82,7 @@ export function ReviewView({ id }: { id: string }) {
 
   const refreshBuild = useCallback(async () => {
     try { setBuild(await api<BuildOut>(base)); } catch (e) {
-      setLoadError(e instanceof ApiError ? e.message : t("This page could not be loaded. Please try again."));
+      setLoadError(e instanceof ApiError ? t(e.message) : t("This page could not be loaded. Please try again."));
     }
   }, [base, t]);
   useEffect(() => { void refreshBuild(); }, [refreshBuild]);
@@ -98,7 +98,7 @@ export function ReviewView({ id }: { id: string }) {
         setActive(landAt.current === "first" ? 0 : landAt.current === "last" ? Math.max(0, p.items.length - 1) : null);
         landAt.current = null;
       })
-      .catch((e) => live && toast(e instanceof ApiError ? e.message : t("The examples could not be loaded. Please try again."), "err"))
+      .catch((e) => live && toast(e instanceof ApiError ? t(e.message) : t("The examples could not be loaded. Please try again."), "err"))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
   }, [base, filter, offset, toast, t]);
@@ -112,7 +112,7 @@ export function ReviewView({ id }: { id: string }) {
     try {
       await api(`${base}/examples/${eid}`, { method: "DELETE" });
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : t("That example could not be deleted. Please try again."), "err");
+      toast(e instanceof ApiError ? t(e.message) : t("That example could not be deleted. Please try again."), "err");
     }
   }, [base, toast, t]);
   const flushDeletes = useCallback(() => Promise.all([...pending.current.keys()].map(commitDelete)), [commitDelete]);
@@ -134,7 +134,7 @@ export function ReviewView({ id }: { id: string }) {
     try {
       return await api<ExampleOut>(`${base}/examples/${ex.id}`, { method: "PATCH", body: JSON.stringify(body) });
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : t("Your change could not be saved. Please try again."), "err");
+      toast(e instanceof ApiError ? t(e.message) : t("Your change could not be saved. Please try again."), "err");
       return null;
     }
   };
@@ -204,7 +204,7 @@ export function ReviewView({ id }: { id: string }) {
       toast(made.length === 1 ? t("Added 1 new example below this one.") : t("Added {n} new examples below this one.", { n: num(made.length) }), "ok");
       void refreshBuild();
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : t("New examples could not be made. Please try again."), "err");
+      toast(e instanceof ApiError ? t(e.message) : t("New examples could not be made. Please try again."), "err");
     }
   };
 
@@ -218,7 +218,7 @@ export function ReviewView({ id }: { id: string }) {
       const ds = await api<DatasetOut>(`${base}/export`, { method: "POST" });
       router.push(`/runs/new?dataset=${encodeURIComponent(ds.id)}`);
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : t("The training file could not be made. Please try again."), "err");
+      toast(e instanceof ApiError ? t(e.message) : t("The training file could not be made. Please try again."), "err");
       setExporting(false);
     }
   };
@@ -290,7 +290,7 @@ export function ReviewView({ id }: { id: string }) {
         <Card>
           <EmptyState icon={<IconSparkles />} title={build.status === "failed" ? t("These examples could not be made") : t("Your examples aren't ready yet")}
             actions={<Link href={`/data/${id}`} className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-white px-3.5 text-sm font-semibold hover:bg-neutral-50">{t("Go back")}</Link>}>
-            {build.status === "failed" ? (build.error ?? t("Something went wrong while making examples.")) : t("Once they're written, you can check them here.")}
+            {build.status === "failed" ? t(build.error ?? "Something went wrong while making examples.") : t("Once they're written, you can check them here.")}
           </EmptyState>
         </Card>
       </div>

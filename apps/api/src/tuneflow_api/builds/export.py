@@ -21,6 +21,8 @@ from tuneflow_api.estimator import count_tokens
 from tuneflow_api.models import BuildExample, Dataset, DatasetBuild
 
 MIN_EXAMPLES = 10
+TOO_FEW = ("Only {n} examples are ready to use. Training needs at least {min}: keep more examples (thumbs-down "
+           "examples and test questions are not used for training), or make more.")
 
 
 class TooFewExamples(Exception):
@@ -29,8 +31,7 @@ class TooFewExamples(Exception):
         self.n = n
 
     def message(self) -> str:
-        return (f"Only {self.n} examples are ready to use. Training needs at least {MIN_EXAMPLES}: keep more "
-                f"examples (thumbs-down examples and test questions are not used for training), or make more.")
+        return TOO_FEW.format(n=self.n, min=MIN_EXAMPLES)
 
 
 def _filename(name: str) -> str:

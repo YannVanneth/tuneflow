@@ -10,6 +10,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { KM } from "./i18n/km";
+import { KM_BUILD_SERVER } from "./i18n/km-builds";
 
 export type Lang = "en" | "km";
 export const LANGUAGES: [Lang, string][] = [["en", "English"], ["km", "ខ្មែរ"]];
@@ -20,9 +21,44 @@ const KHMER_DIGITS = "០១២៣៤៥៦៧៨៩";
 
 /** The label in `lang`; falls back to the English text when there is no translation (or it is empty). */
 export function translate(lang: Lang, en: string, vars?: Vars): string {
-  let s = (lang === "km" && KM[en]) || en;
+  let s = lang === "km" ? KM[en] : undefined;
+  if (!s && lang === "km" && !vars) {
+    // A filled-in sentence from the server, e.g. "About 5 examples…": match it against the {name} templates.
+    const hit = matchTemplate(en);
+    if (hit) [s, vars] = hit;
+  }
+  s ||= en;
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k] ?? "") : m));
   return s;
+}
+
+type Template = { re: RegExp; names: string[]; km: string };
+let templates: Template[] | null = null;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The server-sentence template (KM_BUILD_SERVER) whose English matches `en`: its Khmer, and the values it filled in (numbers in Khmer digits). */
+function matchTemplate(en: string): [string, Vars] | null {
+  templates ??= Object.entries(KM_BUILD_SERVER).filter(([k, v]) => v && /\{\w+\}/.test(k)).map(([k, km]) => {
+    const names: string[] = [];
+    const re = k.split(/(\{\w+\})/).map((part) => {
+      const m = /^\{(\w+)\}$/.exec(part);
+      if (!m) return escapeRe(part);
+      names.push(m[1]);
+      return "(.+?)";
+    }).join("");
+    return { re: new RegExp(`^${re}$`), names, km };
+  });
+  for (const tpl of templates) {
+    const m = tpl.re.exec(en);
+    if (!m) continue;
+    const vars: Vars = {};
+    tpl.names.forEach((name, i) => {
+      const v = m[i + 1];
+      vars[name] = /^[\d.,]+$/.test(v) ? formatNumber("km", v) : v;
+    });
+    return [tpl.km, vars];
+  }
+  return null;
 }
 
 /** Khmer digits (០–៩) when Khmer is on. */
