@@ -1,10 +1,12 @@
 "use client";
 
-// Admin → Team: who can sign in, their role and how much each may spend per month.
+// Admin → Team: who can sign in, their role and how much each may spend per month. A search box narrows a long
+// team; long names and emails are cut short with the full text as a tooltip.
 
 import { IconPencil, IconPlus, IconTrash, IconUsers } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PAGE, PageHeader, Select, Spinner, useToast } from "@/components/kit";
+import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PAGE, PageHeader, SearchBox, Select, Spinner, useToast } from "@/components/kit";
+import { BudgetLine } from "@/components/runs/budget-line";
 import { api, ApiError } from "@/lib/api";
 import { parseDollars } from "@/lib/money";
 import { useI18n } from "@/lib/i18n";
@@ -167,6 +169,7 @@ export default function TeamPage() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [removing, setRemoving] = useState<User | null>(null);
+  const [query, setQuery] = useState("");
 
   const load = useCallback(() => {
     api<User[]>("/api/users").then(setUsers).catch((e) => setError(errorText(e, t("The team list could not be loaded."))));
@@ -174,38 +177,49 @@ export default function TeamPage() {
   useEffect(load, [load]);
 
   const money = (n: number) => `$${num(n.toFixed(2))}`;
+  const q = query.trim().toLowerCase();
+  const shown = users?.filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) ?? [];
 
   return (
     <div className={PAGE.list}>
       <PageHeader title={t("Team")} description={t("Everyone who can sign in, and how much each person may spend per month.")}
         actions={<Button variant="primary" onClick={() => setAdding(true)}><IconPlus />{t("Add member")}</Button>} />
+      <BudgetLine className="-mt-2" />
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {users && users.length > 0 && <SearchBox label={t("Search the team")} value={query} onChange={setQuery} />}
       <Card className="p-0">
         {!users && !error && <div className="grid place-items-center py-14 text-brand-600"><Spinner /></div>}
         {users && users.length === 0 && (
           <EmptyState compact icon={<IconUsers />} title={t("No one here yet")}>{t("Add your first team member.")}</EmptyState>
         )}
-        {users && users.length > 0 && (
-          <div className="overflow-x-auto">
+        {users && users.length > 0 && shown.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-neutral-500">{t("No one matches your search.")}</p>
+        )}
+        {shown.length > 0 && (
+          <div className="scrollbar-visible relative overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-neutral-200 text-[11px] font-bold tracking-widest text-neutral-500 uppercase">
                   <th className="px-4 py-3 font-bold">{t("Name")}</th>
                   <th className="px-4 py-3 font-bold">{t("Email")}</th>
-                  <th className="px-4 py-3 font-bold">{t("Role")}</th>
+                  <th className="hidden px-4 py-3 font-bold sm:table-cell">{t("Role")}</th>
                   <th className="px-4 py-3 text-right font-bold">{t("Monthly budget")}</th>
                   <th className="px-4 py-3"><span className="sr-only">{t("Actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
+                {shown.map((u) => (
                   <tr key={u.id} className="border-b border-neutral-100 last:border-0">
                     <td className="px-4 py-3 font-semibold">
-                      {u.name || "—"}
-                      {u.id === me.id && <span className="ml-2 text-xs font-normal text-neutral-500">({t("you")})</span>}
+                      <span className="flex items-baseline gap-2">
+                        <span className="block max-w-[9rem] truncate sm:max-w-[14rem]" title={u.name || undefined}>{u.name || "—"}</span>
+                        {u.id === me.id && <span className="shrink-0 text-xs font-normal text-neutral-500">({t("you")})</span>}
+                      </span>
                     </td>
-                    <td className="px-4 py-3 text-neutral-600">{u.email}</td>
-                    <td className="px-4 py-3"><Badge tone={u.role === "admin" ? "brand" : "neutral"}>{t(u.role === "admin" ? "Admin" : "Member")}</Badge></td>
+                    <td className="px-4 py-3 text-neutral-600">
+                      <span className="block max-w-[10rem] truncate sm:max-w-[18rem]" title={u.email}>{u.email}</span>
+                    </td>
+                    <td className="hidden px-4 py-3 sm:table-cell"><Badge tone={u.role === "admin" ? "brand" : "neutral"}>{t(u.role === "admin" ? "Admin" : "Member")}</Badge></td>
                     <td className="px-4 py-3 text-right tabular-nums">{money(u.monthly_budget_usd)}</td>
                     <td className="px-2 py-2">
                       <div className="flex justify-end gap-0.5">
