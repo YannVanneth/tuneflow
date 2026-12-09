@@ -25,6 +25,8 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 Enqueue = Callable[[str, str], Awaitable[None]]
 NOT_FOUND = "We couldn't find that training."
 WORKER_DOWN = "The app's background worker isn't reachable right now. Wait a minute and try again."
+NO_DESTINATION = "Choose where to save your trained AI before starting."
+HF_NOT_SET_UP = "Saving to Hugging Face is not set up yet. Ask your admin to connect it in Settings."
 
 
 def get_enqueue(request: Request) -> Enqueue:
@@ -70,9 +72,12 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
         raise HTTPException(400, "We couldn't find that training file. Upload it again and try once more.")
     if get_model(body.model_id) is None:
         raise HTTPException(400, "That model isn't available. Pick one of the offered models.")
+    # A run that saves nowhere is paid for and then thrown away with the machine. (Demo mode rents and
+    # charges nothing, so a demo may run without a destination.)
+    if not body.hf_repo and not config.DEMO_GPU:
+        raise HTTPException(400, NO_DESTINATION)
     if body.hf_repo and not settings.get("huggingface.fallback_token"):
-        raise HTTPException(400, "Saving to Hugging Face needs a Hugging Face token. "
-                                 "Ask your admin to add it in Settings.")
+        raise HTTPException(400, HF_NOT_SET_UP)
     team_cap = float(settings.get("defaults.run_max_spend_usd"))
     if body.max_spend_usd > team_cap + 1e-9:
         raise HTTPException(400, f"The spending limit can be at most {money(team_cap)} for one training. "
