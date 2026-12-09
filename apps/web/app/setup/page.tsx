@@ -28,7 +28,7 @@ import { LlmStep } from "./steps/llm";
 import { PublicUrlStep } from "./steps/public-url";
 import { VastStep } from "./steps/vast";
 
-const FORMS: Record<GroupName, (p: StepProps) => React.ReactNode> = {
+const FORMS: Partial<Record<GroupName, (p: StepProps) => React.ReactNode>> = {
   public_url: PublicUrlStep,
   vast: VastStep,
   llm: LlmStep,
@@ -167,7 +167,7 @@ export default function SetupPage() {
                   {meta.id === "admin" && <AdminStep onCreated={onAdminCreated} />}
                   {meta.id === "done" && <DoneStep onFinish={finish} />}
                   {meta.id in FORMS && settings && (() => {
-                    const Form = FORMS[meta.id as GroupName];
+                    const Form = FORMS[meta.id as GroupName]!;
                     return (
                       <Form key={meta.id} mode="wizard" initial={settings.groups[meta.id as GroupName]}
                         onSaved={(s) => { setSettings(s); next(); }}

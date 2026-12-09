@@ -11,7 +11,7 @@ export type User = {
   language: "en" | "km";
 };
 
-export type GroupName = "public_url" | "vast" | "llm" | "google" | "huggingface" | "defaults";
+export type GroupName = "public_url" | "vast" | "llm" | "google" | "huggingface" | "telegram" | "defaults";
 export type GroupStatus = Record<GroupName, boolean>;
 
 export type SetupStatus = { needs_admin: boolean; completed: boolean; status: GroupStatus };

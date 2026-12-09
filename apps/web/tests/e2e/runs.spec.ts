@@ -153,3 +153,23 @@ test("a run opened after it ended loads its last log lines", async ({ page }) =>
   await page.getByRole("button", { name: "Show technical details" }).click();
   await expect(page.getByText("step line 449", { exact: true })).toBeVisible();
 });
+
+test("ready run links to Compare answers and shows Run it on my computer card", async ({ page }) => {
+  await mockRun(page, RUN_READY);
+  await page.route(`**/api/runs/${RUN_READY.id}/compare`, (route) =>
+    route.fulfill({ json: { run_id: RUN_READY.id, run_name: RUN_READY.name, can_vote: true, rows: [], summary: { total: 0, voted: 0, after: 0, before: 0, same: 0 } } }),
+  );
+  await signIn(page, ADMIN);
+  await page.goto(`/runs/${RUN_READY.id}`);
+
+  const card = page.getByRole("region", { name: "Run it on my computer" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("ollama create");
+  await expect(card).toContainText("LM Studio");
+  await expect(card).not.toContainText(/\bGGUF\b/i);
+
+  const next = page.getByRole("region", { name: "What next" });
+  await next.getByRole("link", { name: "Compare answers" }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${RUN_READY.id}/compare$`));
+  await expect(page.getByRole("heading", { level: 1, name: "Compare answers" })).toBeVisible();
+});

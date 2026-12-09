@@ -67,3 +67,22 @@ test("switching to ខ្មែរ shows Khmer nav labels and html lang=km", asy
   await expect(page.getByRole("link", { name: "ការកំណត់", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "ក្រុម", exact: true })).toBeVisible();
 });
+
+test("sidebar links to Notifications and Admin Settings has Telegram card with Test", async ({ page }) => {
+  await mockConnectionTests(page);
+  await signIn(page, ADMIN);
+
+  await page.getByRole("link", { name: "Notifications" }).click();
+  await expect(page).toHaveURL(/\/account\/notifications$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+
+  const telegram = page.getByRole("region", { name: "Telegram" });
+  await expect(telegram).toBeVisible();
+  await expect(telegram).toContainText("In Telegram, talk to @BotFather, send /newbot, copy the token");
+  await telegram.getByLabel("Telegram bot token").fill("123456:test-token");
+  await telegram.getByRole("button", { name: "Test" }).click();
+  await expect(telegram.getByText("Connected (test double).")).toBeVisible();
+});

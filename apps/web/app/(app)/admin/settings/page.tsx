@@ -5,7 +5,7 @@
 import { IconAlertTriangle, IconDownload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Badge, Card, PAGE, PageHeader, Spinner, KmSub } from "@/components/kit";
-import type { StepProps } from "@/components/settings-form";
+import { SettingsForm, type FieldDef, type StepProps } from "@/components/settings-form";
 import { DefaultsStep } from "@/app/setup/steps/defaults";
 import { GoogleStep } from "@/app/setup/steps/google";
 import { HuggingFaceStep } from "@/app/setup/steps/huggingface";
@@ -17,18 +17,43 @@ import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { GroupName, SettingsResponse } from "@/lib/types";
 
+const TELEGRAM_FIELDS: FieldDef[] = [
+  { name: "bot_token", label: "Telegram bot token", km: "សោ Telegram bot", kind: "secret", required: true },
+];
+
+function TelegramStep(props: StepProps) {
+  const { t } = useI18n();
+  return (
+    <SettingsForm group="telegram" fields={TELEGRAM_FIELDS} testable {...props}>
+      <p className="text-xs text-neutral-500">
+        {t("In Telegram, talk to @BotFather, send /newbot, copy the token")}
+      </p>
+    </SettingsForm>
+  );
+}
+
+const EXTRA_META: Partial<Record<GroupName, { title: string; km: string; description: string; optional?: boolean }>> = {
+  telegram: {
+    title: "Telegram",
+    km: "តេឡេក្រាម",
+    description: "Lets your team receive training alerts on Telegram. You can add this later.",
+    optional: true,
+  },
+};
+
 const SECTIONS: { group: GroupName; Form: (p: StepProps) => React.ReactNode }[] = [
   { group: "public_url", Form: PublicUrlStep },
   { group: "vast", Form: VastStep },
   { group: "llm", Form: LlmStep },
   { group: "google", Form: GoogleStep },
   { group: "huggingface", Form: HuggingFaceStep },
+  { group: "telegram", Form: TelegramStep },
   { group: "defaults", Form: DefaultsStep },
 ];
 
 function Section({ group, children, connected }: { group: GroupName; children: React.ReactNode; connected: boolean }) {
   const { t } = useI18n();
-  const meta = STEPS.find((s) => s.id === group)!;
+  const meta = EXTRA_META[group] ?? STEPS.find((s) => s.id === group)!;
   return (
     <section aria-label={meta.title}>
       <Card>

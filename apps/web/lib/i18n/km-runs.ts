@@ -176,4 +176,24 @@ export const KM_RUNS: Record<string, string> = {
     "ប្ដូរឧទាហរណ៍ ឬជំហាន រួចបង្វឹកម្តងទៀត។ អ្នកឃើញតម្លៃជាមុនសិន។",
   "Train again": "បង្វឹកម្តងទៀត",
   "Open the project to try again": "បើកគម្រោង ដើម្បីសាកម្តងទៀត",
+
+  // Run it on my computer card
+  "Run it on my computer": "ដំណើរការលើកុំព្យូទ័ររបស់ខ្ញុំ",
+  "Your training saved a file that runs on your own computer. Download it, then open it with Ollama or LM Studio.":
+    "ការបង្វឹករបស់អ្នកបានរក្សាទុកឯកសារដែលអាចដំណើរការលើកុំព្យូទ័រផ្ទាល់ខ្លួនរបស់អ្នក។ ទាញយកវា រួចបើកជាមួយ Ollama ឬ LM Studio។",
+  "Open in Google Drive": "បើកក្នុង Google Drive",
+  "Download file": "ទាញយកឯកសារ",
+  "Hugging Face": "Hugging Face",
+  "Google Drive": "Google Drive",
+  "Save this Modelfile in the same folder as the downloaded file:":
+    "រក្សាទុក Modelfile នេះនៅក្នុងថតដូចគ្នានឹងឯកសារដែលបានទាញយក៖",
+  "Copy Modelfile": "ចម្លង Modelfile",
+  "Then open your terminal in that folder and run:":
+    "បន្ទាប់មកបើក terminal របស់អ្នកក្នុងថតនោះ ហើយដំណើរការ៖",
+  "Copy Ollama commands": "ចម្លងពាក្យបញ្ជា Ollama",
+  "Download the file and Modelfile into the same folder, then open your terminal there and run:":
+    "ទាញយកឯកសារ និង Modelfile ចូលទៅក្នុងថតដូចគ្នា រួចបើក terminal នៅទីនោះ ហើយដំណើរការ៖",
+  "Download the file from the link above.": "ទាញយកឯកសារពីតំណខាងលើ។",
+  "Open LM Studio and go to My Models.": "បើក LM Studio ហើយចូលទៅ My Models។",
+  "Import the downloaded file, then start chatting.": "នាំចូលឯកសារដែលបានទាញយក រួចចាប់ផ្តើមជជែក។",
 };
