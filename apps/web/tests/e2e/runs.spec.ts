@@ -107,3 +107,15 @@ test("ready run shows where it was saved", async ({ page }) => {
   await expect(page.getByText("1.9 GB")).toBeVisible();
   await expect(page.getByRole("link", { name: /File for your own computer/ })).toBeVisible();
 });
+
+test("ready run names the parts that could not be made", async ({ page }) => {
+  await mockRun(page, { ...RUN_READY, skipped: ["export_gguf"],
+    artifacts: [{ kind: "gguf", uri: "/workspace/out/model.gguf", size_bytes: 2_019_876_543, meta: {} }] });
+  await signIn(page, ADMIN);
+  await page.goto(`/runs/${RUN_READY.id}`);
+
+  await expect(page.getByText("Your AI is ready")).toBeVisible();
+  await expect(page.getByRole("note")).toHaveText("Your AI was saved, but the file for running it on your own computer could not be made.");
+  await expect(page.getByText("File for your own computer")).toHaveCount(0);
+  await expect(page.getByText(/workspace/)).toHaveCount(0);
+});

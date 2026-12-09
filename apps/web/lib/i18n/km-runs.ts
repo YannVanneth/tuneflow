@@ -92,4 +92,10 @@ export const KM_RUNS: Record<string, string> = {
 
   // GPU demo mode (docker-compose.demo.yml)
   "Demo mode: no real GPU is rented and nothing is charged.": "របៀបសាកល្បង៖ មិនមានការជួល GPU ពិតប្រាកដ ហើយមិនគិតថ្លៃអ្វីទាំងអស់។",
+  // Parts of a finished run that could not be made
+  "Your AI was saved, but the file for running it on your own computer could not be made.":
+    "AI របស់អ្នកត្រូវបានរក្សាទុកហើយ ប៉ុន្តែមិនអាចបង្កើតឯកសារសម្រាប់ដំណើរការវានៅលើកុំព្យូទ័ររបស់អ្នកបានទេ។",
+  "The quality check could not run.": "មិនអាចធ្វើការពិនិត្យគុណភាពបានទេ។",
+  "The before/after answers could not be made.": "មិនអាចបង្កើតចម្លើយមុន/ក្រោយបានទេ។",
+  "One extra part could not be made.": "មិនអាចបង្កើតផ្នែកបន្ថែមមួយបានទេ។",
 };

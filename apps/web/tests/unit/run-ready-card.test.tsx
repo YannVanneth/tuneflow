@@ -21,4 +21,23 @@ describe("ready card", () => {
     render(<ReadyCard run={RUN_READY} />);
     expect(screen.getByRole("link", { name: /File for your own computer/ })).toHaveAttribute("href", "https://huggingface.co/my-team/support-bot");
   });
+
+  it("names the parts that could not be made, calmly, and nothing when all worked", () => {
+    const { unmount } = render(<ReadyCard run={{ ...RUN_READY, skipped: ["export_gguf", "evaluate", "compare"] }} />);
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("Your AI was saved, but the file for running it on your own computer could not be made.");
+    expect(note).toHaveTextContent("The quality check could not run.");
+    expect(note).toHaveTextContent("The before/after answers could not be made.");
+    unmount();
+    const merge = render(<ReadyCard run={{ ...RUN_READY, skipped: ["merge"] }} />);
+    expect(screen.getByRole("note")).toHaveTextContent("Your AI was saved, but the file for running it on your own computer could not be made.");
+    merge.unmount();
+    render(<ReadyCard run={RUN_READY} />);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("translates the notes in Khmer mode", () => {
+    render(<I18nProvider lang="km"><ReadyCard run={{ ...RUN_READY, skipped: ["export_gguf", "evaluate", "compare"] }} /></I18nProvider>);
+    expect(screen.getByRole("note").textContent).not.toMatch(/[A-Za-z]{4,}/);
+  });
 });
