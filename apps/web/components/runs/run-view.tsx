@@ -197,7 +197,8 @@ function EndedCard({ run }: { run: RunDetail }) {
   );
 }
 
-function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "error" | "muted" } | null {
+/** One line of the technical log. `data` is the runner event as the API stores it (events.schema.json). */
+export function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "error" | "muted" } | null {
   const d = e.data as Record<string, unknown>;
   switch (e.kind) {
     case "log": {
@@ -205,8 +206,8 @@ function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn" | "err
       return { text: String(d.line ?? ""), tone: level === "error" ? "error" : level === "warning" ? "warn" : "info" };
     }
     case "status": return { text: `→ ${String(d.status ?? "")}${d.message ? `: ${String(d.message)}` : ""}`, tone: "muted" };
-    case "failure": return { text: `${String(d.code ?? "failure")}: ${String(d.message ?? "")}`, tone: "error" };
-    case "artifact": return { text: `artifact ${String(d.kind ?? "")} ${String(d.uri ?? "")}`, tone: "muted" };
+    case "failure": return { text: [String(d.code ?? "failure"), d.detail ? String(d.detail) : ""].filter(Boolean).join(": "), tone: "error" };
+    case "artifact": return { text: `artifact ${String(d.artifact_kind ?? "")} ${String(d.uri ?? "")}`, tone: "muted" };
     default: return null;
   }
 }
