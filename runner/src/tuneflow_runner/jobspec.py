@@ -172,6 +172,12 @@ class Callback(BaseModel):
             description="Env var holding the run's HMAC callback token.", min_length=1
         ),
     ]
+    tokens_url: Annotated[
+        str | None,
+        Field(
+            description='API URL that returns fresh output tokens as {"env": {NAME: value}}; fetched with the callback token before uploading. Null: no refresh.'
+        ),
+    ] = None
 
 
 class LocalOutput(BaseModel):

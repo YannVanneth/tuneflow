@@ -153,4 +153,8 @@ export interface Callback {
    * Env var holding the run's HMAC callback token.
    */
   token_env: string;
+  /**
+   * API URL that returns fresh output tokens as {"env": {NAME: value}}; fetched with the callback token before uploading. Null: no refresh.
+   */
+  tokens_url?: string | null;
 }
