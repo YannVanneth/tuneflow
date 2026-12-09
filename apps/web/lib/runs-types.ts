@@ -2,9 +2,9 @@
 // apps/api/tests/test_m3_contracts.py checks the field names match. Change both together.
 
 export type RunPhase =
-  | "queued" | "provisioning" | "booting" | "training" | "checking" | "exporting" | "saving"
+  | "queued" | "provisioning" | "preempted" | "booting" | "training" | "checking" | "exporting" | "saving"
   | "ready" | "failed" | "cancelled";
-export const ACTIVE_PHASES: RunPhase[] = ["queued", "provisioning", "booting", "training", "checking", "exporting", "saving"];
+export const ACTIVE_PHASES: RunPhase[] = ["queued", "provisioning", "preempted", "booting", "training", "checking", "exporting", "saving"];
 export const FINAL_PHASES: RunPhase[] = ["ready", "failed", "cancelled"];
 
 export type Effort = "quick" | "standard" | "thorough";
@@ -43,6 +43,7 @@ export interface AdvancedSettings {
   learning_rate: number | null;
   lora_rank: number | null;
   max_seq_len: number | null;
+  allow_interruptible?: boolean;
 }
 
 /** What Autopilot chose. Mirrors autopilot.Decision. */
@@ -88,6 +89,8 @@ export interface Estimate {
   remaining_budget_usd: number;
   fits_monthly_budget: boolean;
   decision?: Decision | null;
+  interruptible?: boolean;
+  savings_usd?: number | null;
 }
 
 /** GET /api/runs/limits: what a new training must fit, readable by everyone signed in. */
@@ -159,6 +162,9 @@ export interface RunDetail extends RunSummary {
   project_name?: string | null;
   /** Autopilot's stored decision; null for trainings made before M5. */
   decision?: Decision | null;
+  /** How many times an interruptible GPU was taken back and resumed so far (0..max_preemptions). */
+  preemption_count?: number;
+  max_preemptions?: number;
 }
 
 export interface RunEventOut {

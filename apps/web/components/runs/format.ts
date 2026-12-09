@@ -47,7 +47,8 @@ export type Step = (typeof STEPS)[number] & { state: StepState };
 export function phaseSteps(status: RunPhase, stage: string | null | undefined): Step[] {
   if (status === "ready") return STEPS.map((s) => ({ ...s, state: "done" }));
   const ended = status === "failed" || status === "cancelled";
-  const at = ended ? (stage && STAGE_TO_PHASE[stage]) || "provisioning" : status === "queued" ? "provisioning" : status;
+  const at = ended ? (stage && STAGE_TO_PHASE[stage]) || "provisioning"
+    : status === "queued" || status === "preempted" ? "provisioning" : status;
   const idx = Math.max(0, STEPS.findIndex((s) => s.phase === at));
   return STEPS.map((s, i) => ({
     ...s,
@@ -61,6 +62,7 @@ export type BadgeTone = "neutral" | "running" | "review" | "done" | "error" | "b
 export function statusBadge(status: RunPhase): { label: string; tone: BadgeTone } {
   switch (status) {
     case "queued": return { label: "Waiting to start", tone: "neutral" };
+    case "preempted": return { label: "Switching computers", tone: "running" };
     case "ready": return { label: "Ready", tone: "done" };
     case "failed": return { label: "Didn't finish", tone: "error" };
     case "cancelled": return { label: "Stopped", tone: "neutral" };

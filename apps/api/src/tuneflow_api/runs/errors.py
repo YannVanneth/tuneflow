@@ -76,6 +76,11 @@ ERRORS: dict[str, tuple[str, str]] = {
         "The rented GPU stopped",
         "The machine shut down while training. You were only charged for the time it ran. Try again.",
     ),
+    "preempt_limit": (
+        "The rented computer was taken back too many times",
+        ("This training used cheaper interruptible computers, and they were taken back 3 times. "
+        "Try again with regular computers, or try again later."),
+    ),
     "heartbeat_timeout": (
         "The GPU stopped responding",
         "We lost contact with the rented machine, so we shut it down to stop charges. Try again.",

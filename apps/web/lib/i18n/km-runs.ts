@@ -9,6 +9,7 @@ export const KM_RUNS: Record<string, string> = {
 
   // Status badges and steps
   "Waiting to start": "កំពុងរង់ចាំចាប់ផ្តើម",
+  "Switching computers": "កំពុងប្តូរកុំព្យូទ័រ",
   Ready: "រួចរាល់",
   "Didn't finish": "មិនបានបញ្ចប់",
   Stopped: "បានបញ្ឈប់",
@@ -148,6 +149,11 @@ export const KM_RUNS: Record<string, string> = {
   "The rented GPU stopped": "GPU ដែលបានជួលបានឈប់",
   "The machine shut down while training. You were only charged for the time it ran. Try again.":
     "ម៉ាស៊ីនបានបិទពេលកំពុងបង្វឹក។ អ្នកត្រូវបានគិតប្រាក់តែពេលវាដំណើរការប៉ុណ្ណោះ។ សូមសាកម្តងទៀត។",
+  "The rented computer was taken back too many times": "កុំព្យូទ័រដែលបានជួលត្រូវបានយកមកវិញច្រើនដងពេក",
+  "This training used cheaper interruptible computers, and they were taken back 3 times. Try again with regular computers, or try again later.":
+    "ការបង្វឹកនេះបានប្រើកុំព្យូទ័រថោកដែលអាចត្រូវបានយកមកវិញ ហើយវាត្រូវបានយកមកវិញ ៣ ដង។ សូមសាកម្តងទៀតជាមួយកុំព្យូទ័រធម្មតា ឬសាកម្តងទៀតនៅពេលក្រោយ។",
+  "The computer was taken back; continuing on another one (attempt {attempt} of {max})":
+    "កុំព្យូទ័រត្រូវបានយកមកវិញ កំពុងបន្តនៅលើកុំព្យូទ័រផ្សេងទៀត (លើកទី {attempt} ក្នុងចំណោម {max})",
   "The GPU stopped responding": "GPU ឈប់ឆ្លើយតប",
   "We lost contact with the rented machine, so we shut it down to stop charges. Try again.":
     "យើងបាត់ទំនាក់ទំនងជាមួយម៉ាស៊ីនដែលបានជួល ដូច្នេះយើងបានបិទវា ដើម្បីបញ្ឈប់ការគិតប្រាក់។ សូមសាកម្តងទៀត។",

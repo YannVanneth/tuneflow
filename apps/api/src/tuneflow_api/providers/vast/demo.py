@@ -26,6 +26,12 @@ DEMO_OFFERS: list[Offer] = [
     Offer(id=9004, gpu_name="A100 SXM4", num_gpus=1, gpu_ram_gb=80, dph_usd=1.30, reliability=0.998,
           inet_down_mbps=2000, cuda=12.4, disk_gb=500, dlperf=110.0),
 ]
+DEMO_INTERRUPTIBLE_OFFERS: list[Offer] = [
+    Offer(id=9101, gpu_name="RTX 3090", num_gpus=1, gpu_ram_gb=24, dph_usd=0.11, reliability=0.995,
+          inet_down_mbps=900, cuda=12.4, disk_gb=250, dlperf=42.0, interruptible=True),
+    Offer(id=9102, gpu_name="RTX 4090", num_gpus=1, gpu_ram_gb=24, dph_usd=0.20, reliability=0.997,
+          inet_down_mbps=1200, cuda=12.6, disk_gb=250, dlperf=75.0, interruptible=True),
+]
 DEMO_BALANCE_USD = 25.0
 LABEL_PREFIX = "tuneflow-"
 
@@ -48,17 +54,19 @@ class DemoVast:
         return sorted(self.instances)
 
     async def search_offers(self, query: OfferQuery) -> list[Offer]:
+        pool = DEMO_OFFERS + DEMO_INTERRUPTIBLE_OFFERS if query.include_interruptible else DEMO_OFFERS
         return [
-            o for o in DEMO_OFFERS
+            o for o in pool
             if o.gpu_ram_gb * o.num_gpus >= query.min_gpu_ram_gb and o.dph_usd <= query.max_dph_usd
             and o.reliability >= query.min_reliability and o.inet_down_mbps >= query.min_inet_down_mbps
             and o.cuda >= query.min_cuda and o.disk_gb >= query.min_disk_gb and o.num_gpus >= query.num_gpus
         ]
 
     async def create_instance(
-        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str
+        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str,
+        bid_price_usd: float | None = None,
     ) -> int:
-        offer = next((o for o in DEMO_OFFERS if o.id == offer_id), None)
+        offer = next((o for o in (*DEMO_OFFERS, *DEMO_INTERRUPTIBLE_OFFERS) if o.id == offer_id), None)
         if offer is None:
             raise VastError("offer_gone", f"demo offer {offer_id} does not exist")
         iid = next(self._ids)

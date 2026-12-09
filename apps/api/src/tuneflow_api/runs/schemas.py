@@ -14,6 +14,7 @@ from tuneflow_api.autopilot import AdvancedSettings, Decision, Effort
 RunPhase = Literal[
     "queued",  # accepted, waiting for the worker
     "provisioning",  # finding and renting a GPU
+    "preempted",  # interruptible GPU was taken back; resuming on another one
     "booting",  # GPU rented, runner starting (downloading the model, etc.)
     "training",
     "checking",  # evaluate + before/after compare
@@ -24,7 +25,7 @@ RunPhase = Literal[
     "cancelled",
 ]
 ACTIVE_PHASES: frozenset[str] = frozenset(
-    {"queued", "provisioning", "booting", "training", "checking", "exporting", "saving"}
+    {"queued", "provisioning", "preempted", "booting", "training", "checking", "exporting", "saving"}
 )
 FINAL_PHASES: frozenset[str] = frozenset({"ready", "failed", "cancelled"})
 
@@ -97,6 +98,8 @@ class Estimate(BaseModel):
     remaining_budget_usd: float  # this person's monthly budget left before this run
     fits_monthly_budget: bool  # usd_high <= remaining_budget_usd
     decision: Decision | None = None  # what Autopilot chose (model, method, settings); None for old clients
+    interruptible: bool = False  # True when the best offer is a cheaper interruptible (bid) machine
+    savings_usd: float | None = None  # estimated dollar saving vs the best regular offer, if any
 
 class NewRun(RunChoices):
     name: str = Field(min_length=1, max_length=100)
@@ -155,6 +158,8 @@ class RunDetail(RunSummary):
     project_id: str | None = None
     project_name: str | None = None
     decision: Decision | None = None
+    preemption_count: int = 0
+    max_preemptions: int = 3
 
 class RunEventOut(BaseModel):
     """A stored runner event for "Show technical details" (log lines are already redacted by the runner)."""

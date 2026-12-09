@@ -86,7 +86,7 @@ function LiveCard({ run, onStopped }: { run: RunDetail; onStopped: (r: RunDetail
             {pct == null ? "—" : `${num(pct)}%`}
           </motion.span>
           <span className="text-sm font-medium text-neutral-600">
-            {eta ?? (run.status === "queued" || run.status === "provisioning"
+            {eta ?? (run.status === "queued" || run.status === "provisioning" || run.status === "preempted"
               ? t("Working out how long this takes…") : t("Almost there — finishing this step…"))}
           </span>
         </div>
@@ -377,7 +377,7 @@ function TechnicalDetails({ run, events, isAdmin }: { run: RunDetail; events: Ru
 }
 
 export function RunView({ id }: { id: string }) {
-  const { t } = useI18n();
+  const { t, num } = useI18n();
   const { user } = useSession();
   const still = useReducedMotion();
   const { run, events, error, replace } = useRun(id);
@@ -439,6 +439,14 @@ export function RunView({ id }: { id: string }) {
         <motion.aside {...fx(2)} aria-label={t("Steps")} className="min-w-0 lg:sticky lg:top-6">
           <Card className="flex flex-col gap-3">
             <Label>{t("Steps")}</Label>
+            {(run.preemption_count ?? 0) > 0 && (
+              <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {t("The computer was taken back; continuing on another one (attempt {attempt} of {max})", {
+                  attempt: num(run.preemption_count!),
+                  max: num(run.max_preemptions ?? 3),
+                })}
+              </p>
+            )}
             <PhaseTimeline status={run.status} stage={run.stage} />
           </Card>
         </motion.aside>

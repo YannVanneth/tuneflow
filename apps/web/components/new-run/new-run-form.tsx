@@ -8,12 +8,12 @@
 // nowhere to save would be lost. Start opens a confirm dialog; confirming sends POST /api/runs and opens the run page.
 
 import {
-  IconArrowRight, IconBolt, IconBrain, IconCloudOff, IconCpu, IconFeather, IconRocket, IconScale, IconSparkles, IconTarget,
+  IconArrowRight, IconBolt, IconBrain, IconChevronDown, IconCloudOff, IconCpu, IconFeather, IconRocket, IconScale, IconSparkles, IconTarget,
 } from "@tabler/icons-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Badge, Button, Field, Input, KmSub, Modal, Spinner } from "@/components/kit";
+import { Badge, Button, Field, Input, KmSub, Modal, Spinner, Switch } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
@@ -78,6 +78,8 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
   const [name, setName] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [allowInterruptible, setAllowInterruptible] = useState(false);
   const round = useRef(0);
 
   useEffect(() => { setHfOwner(savedOwner()); }, []);
@@ -131,7 +133,11 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
     const timer = setTimeout(async () => {
       const ids = [AUTO, ...models.map((m) => m.id)];
       const results = await Promise.all(ids.map(async (id): Promise<[string, ModelEstimate]> => {
-        const body = { dataset_id: datasetId, model_id: id, effort, ...(id === AUTO && spendValue != null ? { max_spend_usd: spendValue } : {}) };
+        const body = {
+          dataset_id: datasetId, model_id: id, effort,
+          ...(id === AUTO && spendValue != null ? { max_spend_usd: spendValue } : {}),
+          ...(allowInterruptible ? { advanced: { allow_interruptible: true } } : {}),
+        };
         try {
           const estimate = await api<Estimate>("/api/runs/estimate", { method: "POST", body: JSON.stringify(body) });
           return [id, { estimate }];
@@ -144,7 +150,7 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
       setEstimating(false);
     }, ESTIMATE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [datasetId, models, effort, spendValue, t]);
+  }, [datasetId, models, effort, spendValue, allowInterruptible, t]);
 
   const onFile = async (f: File) => {
     if (!f.name.toLowerCase().endsWith(".jsonl")) {
@@ -181,6 +187,7 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
     const body: NewRun = {
       name: name.trim() || t("My training"), dataset_id: datasetId, model_id: modelId, effort,
       max_spend_usd: spendValue, hf_repo: hfRepo,
+      ...(allowInterruptible ? { advanced: { allow_interruptible: true } } : {}),
     };
     try {
       const run = await api<RunDetail>("/api/runs", { method: "POST", body: JSON.stringify(body) });
@@ -271,6 +278,32 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
             <Input inputMode="decimal" value={maxSpend} onChange={(e) => setMaxSpend(e.target.value)} className="pl-7 tabular-nums" />
           </div>
         </Field>
+        <div className="border-t border-neutral-100 pt-3">
+          <button
+            type="button"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 hover:text-neutral-900"
+          >
+            {t("Advanced settings")}
+            <IconChevronDown size={14} className={showAdvanced ? "rotate-180 transition-transform" : "transition-transform"} />
+          </button>
+          {showAdvanced && (
+            <div className="mt-3 flex items-start justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/60 px-3.5 py-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[13px] font-semibold text-neutral-800">{t("Allow cheaper interruptible computers")}</span>
+                <span className="text-xs text-neutral-500">
+                  {t("Costs less. If the computer is taken back, training resumes automatically from a saved checkpoint.")}
+                </span>
+              </div>
+              <Switch
+                checked={allowInterruptible}
+                onChange={setAllowInterruptible}
+                label={t("Allow cheaper interruptible computers")}
+              />
+            </div>
+          )}
+        </div>
       </Step>
 
       <CostBar

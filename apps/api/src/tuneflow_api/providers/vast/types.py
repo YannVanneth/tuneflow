@@ -17,6 +17,7 @@ class OfferQuery:
     min_cuda: float = 12.1
     min_disk_gb: float = 60
     num_gpus: int = 1
+    include_interruptible: bool = False
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Offer:
     dlperf: float | None = None  # Vast's deep-learning performance score (higher is faster)
     inet_up_cost_per_gb: float = 0.0  # some hosts bill internet traffic per GB, on top of dph
     inet_down_cost_per_gb: float = 0.0
+    interruptible: bool = False  # True for Vast.ai bid (interruptible) offers that can be outbid/reclaimed
 
 
 InstanceState = Literal["loading", "running", "exited", "unknown"]
@@ -62,7 +64,8 @@ class VastClient(Protocol):
     async def search_offers(self, query: OfferQuery) -> list[Offer]: ...
 
     async def create_instance(
-        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str
+        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str,
+        bid_price_usd: float | None = None,
     ) -> int:
         """Rent the offer; returns the new instance id. Raises VastError("offer_gone") if it was taken."""
 

@@ -73,7 +73,8 @@ class FakeVast:
         return [
             o
             for o in self.offers
-            if o.gpu_ram_gb * o.num_gpus >= query.min_gpu_ram_gb
+            if (query.include_interruptible or not o.interruptible)
+            and o.gpu_ram_gb * o.num_gpus >= query.min_gpu_ram_gb
             and o.dph_usd <= query.max_dph_usd
             and o.reliability >= query.min_reliability
             and o.inet_down_mbps >= query.min_inet_down_mbps
@@ -83,7 +84,8 @@ class FakeVast:
         ]
 
     async def create_instance(
-        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str
+        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str,
+        bid_price_usd: float | None = None,
     ) -> int:
         self._maybe_fail("create_instance")
         offer = next((o for o in self.offers if o.id == offer_id), None)
@@ -92,7 +94,8 @@ class FakeVast:
         iid = next(self._ids)
         self.instances[iid] = InstanceInfo(iid, label, "loading", offer.dph_usd)
         self.created.append(
-            {"offer_id": offer_id, "image": image, "env": env, "disk_gb": disk_gb, "label": label, "onstart": onstart, "id": iid}
+            {"offer_id": offer_id, "image": image, "env": env, "disk_gb": disk_gb, "label": label, "onstart": onstart,
+             "id": iid, "bid_price_usd": bid_price_usd}
         )
         if self._lost_reply:
             raise self._lost_reply.pop(0)

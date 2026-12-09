@@ -85,7 +85,7 @@ class VastHttpClient:
 
     # --- VastClient ---
     async def search_offers(self, query: OfferQuery) -> list[Offer]:
-        body = {
+        base_body = {
             "verified": {"eq": True},
             "rentable": {"eq": True},
             "rented": {"eq": False},
@@ -97,20 +97,27 @@ class VastHttpClient:
             "cuda_max_good": {"gte": query.min_cuda},
             "disk_space": {"gte": query.min_disk_gb},
             "allocated_storage": query.min_disk_gb,
-            "type": "ondemand",
             "order": [["dph_total", "asc"]],
             "limit": SEARCH_LIMIT,
         }
-        data = self._check(await self._request("POST", f"{self.base_url}/bundles/", json=body))
-        raw = data.get("offers") or []
-        if isinstance(raw, dict):
-            raw = [raw]
-        return [o for o in (_offer(x) for x in raw) if o is not None]
+        types = ("ondemand", "bid") if query.include_interruptible else ("ondemand",)
+        offers: list[Offer] = []
+        for offer_type in types:
+            body = {**base_body, "type": offer_type}
+            data = self._check(await self._request("POST", f"{self.base_url}/bundles/", json=body))
+            raw = data.get("offers") or []
+            if isinstance(raw, dict):
+                raw = [raw]
+            offers.extend(
+                o for o in (_offer(x, interruptible=(offer_type == "bid")) for x in raw) if o is not None
+            )
+        return offers
 
     async def create_instance(
-        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str
+        self, offer_id: int, *, image: str, env: dict[str, str], disk_gb: float, label: str, onstart: str,
+        bid_price_usd: float | None = None,
     ) -> int:
-        body = {
+        body: dict[str, Any] = {
             "client_id": "me",
             "image": image,
             "env": env,
@@ -121,6 +128,8 @@ class VastHttpClient:
             "target_state": "running",
             "cancel_unavail": True,  # fail now (-> offer_gone) instead of waiting on a busy machine
         }
+        if bid_price_usd is not None:
+            body["price"] = bid_price_usd
         r = await self._request("PUT", f"{self.base_url}/asks/{offer_id}/", json=body)
         data = self._check(r, on_create=True)
         try:
@@ -195,16 +204,19 @@ def _num(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def _offer(x: Any) -> Offer | None:
+def _offer(x: Any, *, interruptible: bool = False) -> Offer | None:
     if not isinstance(x, dict) or x.get("id") is None or not x.get("gpu_name"):
         return None
     try:
+        dph = _num(x.get("dph_total"))
+        if interruptible and dph <= 0 and x.get("min_bid") is not None:
+            dph = _num(x.get("min_bid"))
         return Offer(
             id=int(x["id"]),
             gpu_name=str(x["gpu_name"]),
             num_gpus=int(x.get("num_gpus") or 1),
             gpu_ram_gb=_num(x.get("gpu_ram")) / 1024,
-            dph_usd=_num(x.get("dph_total")),
+            dph_usd=dph,
             reliability=_num(x.get("reliability", x.get("reliability2"))),
             inet_down_mbps=_num(x.get("inet_down")),
             cuda=_num(x.get("cuda_max_good")),
@@ -212,6 +224,7 @@ def _offer(x: Any) -> Offer | None:
             dlperf=_num(x["dlperf"]) if x.get("dlperf") is not None else None,
             inet_up_cost_per_gb=max(0.0, _num(x.get("inet_up_cost"))),
             inet_down_cost_per_gb=max(0.0, _num(x.get("inet_down_cost"))),
+            interruptible=interruptible,
         )
     except (TypeError, ValueError):
         return None
