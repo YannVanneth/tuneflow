@@ -446,3 +446,19 @@ def test_huggingface_status_needs_a_saved_token(client):
     assert client.get("/api/settings/status").json()["huggingface"] is False
     connect_hf(client)
     assert client.get("/api/settings/status").json()["huggingface"] is True
+
+
+# --- #11 parts the runner skipped reach the run page -----------------------------------------------
+
+
+def test_run_detail_lists_skipped_parts(client, app, data_dir):
+    _member_run_with_events(client, app, data_dir, [
+        ("status", {"status": "upload", "message": ""}),
+        ("status", {"status": "succeeded", "message": "skipped: merge, export_gguf"}),
+    ])
+    assert client.get("/api/runs/run_test").json()["skipped"] == ["merge", "export_gguf"]
+
+
+def test_run_detail_skips_nothing_by_default(client, app, data_dir):
+    _member_run_with_events(client, app, data_dir, [("status", {"status": "succeeded", "message": ""})])
+    assert client.get("/api/runs/run_test").json()["skipped"] == []

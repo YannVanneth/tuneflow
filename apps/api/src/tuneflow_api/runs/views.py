@@ -60,6 +60,27 @@ def _metrics(db: Session, run_id: str) -> list[MetricPoint]:
     return points
 
 
+SKIPPED_PREFIX = "skipped:"
+
+
+def _skipped(db: Session, run_id: str) -> list[str]:
+    """Stages the runner could not do although the run succeeded: its final status message reads
+    "skipped: merge, export_gguf" (runner/pipeline.py)."""
+    rows = db.scalars(
+        select(RunEvent).where(RunEvent.run_id == run_id, RunEvent.kind == "status",
+                               RunEvent.data_json.contains('"succeeded"')).order_by(RunEvent.seq.desc())
+    )
+    for row in rows:
+        data = json.loads(row.data_json)
+        if data.get("status") != "succeeded":
+            continue
+        message = str(data.get("message") or "").strip()
+        if not message.startswith(SKIPPED_PREFIX):
+            return []
+        return [part.strip() for part in message[len(SKIPPED_PREFIX):].split(",") if part.strip()]
+    return []
+
+
 def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
     dataset = db.get(Dataset, run.dataset_id) if run.dataset_id else None
     artifacts = db.scalars(select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.id))
@@ -81,6 +102,7 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
         metrics=_metrics(db, run.id),
         hf_repo=run.hf_repo,
         can_cancel=run.status in ACTIVE_PHASES and not run.cancel_requested,
+        skipped=_skipped(db, run.id),
     )
 
 
