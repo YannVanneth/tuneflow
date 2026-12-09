@@ -1,8 +1,10 @@
 """All configuration lives here (database), edited from the UI. No .env file."""
 
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy.orm import Session
@@ -15,12 +17,22 @@ class UnknownSettingError(ValueError):
     pass
 
 
+class InvalidSettingError(ValueError):
+    """A value the admin typed is not acceptable. The message is shown to them as is."""
+
+
 @dataclass(frozen=True)
 class Field:
     name: str
     secret: bool = False
     default: Any = None
     required: bool = False
+    kind: str = "text"  # text | number | choice | url
+    choices: tuple[str, ...] = ()
+    label: str = ""
+    # A secret is only valid together with these fields: if one of them changes and no new
+    # secret is given, the stored secret is dropped instead of being sent somewhere else.
+    bound_to: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -35,27 +47,42 @@ class Group:
 GROUPS: dict[str, Group] = {
     g.name: g
     for g in (
-        Group("public_url", (Field("mode", default="tunnel", required=True), Field("custom_url", default=""))),
+        Group(
+            "public_url",
+            (
+                Field("mode", default="tunnel", required=True, kind="choice", choices=("tunnel", "custom")),
+                Field("custom_url", default="", kind="url", label="Your web address"),
+            ),
+        ),
         Group("vast", (Field("api_key", secret=True, required=True),)),
         Group(
             "llm",
             (
-                Field("provider", default="anthropic", required=True),
-                Field("base_url", default=""),
-                Field("api_key", secret=True, required=True),
+                Field(
+                    "provider",
+                    default="anthropic",
+                    required=True,
+                    kind="choice",
+                    choices=("anthropic", "openai", "openai_compatible"),
+                ),
+                Field("base_url", default="", kind="url", label="The service address"),
+                Field("api_key", secret=True, required=True, bound_to=("provider", "base_url")),
                 Field("model", default="claude-haiku-5-5", required=True),
             ),
         ),
         Group(
             "google",
-            (Field("client_id", required=True), Field("client_secret", secret=True, required=True)),
+            (
+                Field("client_id", required=True),
+                Field("client_secret", secret=True, required=True, bound_to=("client_id",)),
+            ),
             optional_group=True,
         ),
         Group(
             "huggingface",
             (
                 Field("client_id"),
-                Field("client_secret", secret=True),
+                Field("client_secret", secret=True, bound_to=("client_id",)),
                 Field("fallback_token", secret=True),
             ),
             optional_group=True,
@@ -63,16 +90,50 @@ GROUPS: dict[str, Group] = {
         Group(
             "defaults",
             (
-                Field("user_monthly_budget_usd", default=20),
-                Field("run_max_spend_usd", default=5),
+                Field("user_monthly_budget_usd", default=20, kind="number", label="The monthly budget"),
+                Field("run_max_spend_usd", default=5, kind="number", label="The most one training run may spend"),
                 Field("runner_image", default="ghcr.io/tuneflow/runner:latest"),
-                Field("gguf_quant", default="q4_k_m"),
+                Field("gguf_quant", default="q4_k_m", kind="choice", choices=("q4_k_m", "q5_k_m", "q8_0")),
             ),
         ),
     )
 }
 
 SETUP_COMPLETED_KEY = "setup.completed"
+
+
+def validate_value(f: Field, val: Any) -> Any:
+    """Return the cleaned value or raise InvalidSettingError with a plain-language message."""
+    label = f.label or f.name.replace("_", " ").capitalize()
+    if f.secret:
+        if val is None:
+            return ""
+        if not isinstance(val, str):
+            raise InvalidSettingError(f"{label} must be text.")
+        return val.strip()
+    if f.kind == "number":
+        if isinstance(val, bool) or not isinstance(val, int | float) or not math.isfinite(val) or val < 0:
+            raise InvalidSettingError(f"{label} must be a number of dollars, 0 or more.")
+        return val
+    if f.kind == "choice":
+        if val not in f.choices:
+            raise InvalidSettingError(f"Choose one of the offered options for {label.lower()}.")
+        return val
+    if val is None:
+        val = ""
+    if not isinstance(val, str):
+        raise InvalidSettingError(f"{label} must be text.")
+    val = val.strip()
+    if f.kind == "url" and val:
+        try:
+            parsed = urlparse(val)
+            ok = parsed.scheme in ("http", "https") and bool(parsed.hostname)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise InvalidSettingError(f"{label} must be a full web address, for example https://example.com")
+        val = val.rstrip("/")
+    return val
 
 
 class SettingsService:
@@ -118,18 +179,45 @@ class SettingsService:
                 out[f.name] = self.get(key)
         return out
 
+    def secrets_still_valid(self, name: str, values: dict[str, Any]) -> dict[str, bool]:
+        """For each secret field: may its stored value be used together with `values`?
+        False when a field it is bound to (e.g. the AI provider or address) is being changed."""
+        out = {}
+        for f in self._group(name).fields:
+            if not f.secret:
+                continue
+            changed = False
+            for b in f.bound_to:
+                if b in values:
+                    bf = next(x for x in self._group(name).fields if x.name == b)
+                    try:
+                        new = validate_value(bf, values[b])
+                    except InvalidSettingError:
+                        new = values[b]
+                    if new != self.get(f"{name}.{b}"):
+                        changed = True
+            out[f.name] = not changed
+        return out
+
     def set_group(self, name: str, values: dict[str, Any]) -> None:
         group = self._group(name)
         by_name = {f.name: f for f in group.fields}
         unknown = set(values) - set(by_name)
         if unknown:
             raise UnknownSettingError(f"Unknown fields for {name}: {sorted(unknown)}")
-        for fname, val in values.items():
+        cleaned = {fname: validate_value(by_name[fname], val) for fname, val in values.items()}
+        still_valid = self.secrets_still_valid(name, cleaned)
+        for f in group.fields:
+            if f.secret and not still_valid[f.name] and not cleaned.get(f.name):
+                row = self.db.get(AppSetting, f"{name}.{f.name}")
+                if row is not None:
+                    self.db.delete(row)  # its provider/address changed: never reuse it elsewhere
+        for fname, val in cleaned.items():
             f = by_name[fname]
             key = f"{name}.{fname}"
             row = self.db.get(AppSetting, key) or AppSetting(key=key, is_secret=f.secret)
             if f.secret:
-                if val in (None, ""):
+                if val == "":
                     continue  # blank means "keep current"
                 row.ciphertext = self.keys.fernet.encrypt(str(val).encode()).decode()
                 row.value = None

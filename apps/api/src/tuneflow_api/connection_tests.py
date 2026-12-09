@@ -22,7 +22,13 @@ def test_vast(v: dict[str, Any]) -> dict:
         )
     except httpx.HTTPError:
         return _fail("Could not reach Vast.ai. Check your internet connection.")
-    if r.status_code in (401, 403):
+    bad_key = r.status_code in (401, 403)
+    if r.status_code == 404:  # Vast.ai answers an unknown key with 404 {"error": "auth_error"}
+        try:
+            bad_key = r.json().get("error") == "auth_error"
+        except (ValueError, AttributeError):
+            bad_key = False
+    if bad_key:
         return _fail("Vast.ai did not accept this key. Copy it again from vast.ai → Account → API Keys.")
     if r.status_code != 200:
         return _fail(f"Vast.ai answered with an error ({r.status_code}). Try again in a minute.")
@@ -54,7 +60,7 @@ def test_llm(v: dict[str, Any]) -> dict:
     if r.status_code == 404:
         return _fail("The model name was not found. Pick another model.")
     if r.status_code >= 400:
-        return _fail(f"The AI provider answered with an error ({r.status_code}).")
+        return _fail("The AI provider answered with an error. Check the address and try again.")
     return {"ok": True, "message": "Connected. Training examples can be generated."}
 
 
@@ -64,8 +70,9 @@ def resolve_public_url(v: dict[str, Any]) -> str | None:
         return url or None
     try:
         r = httpx.get(f"{config.TUNNEL_METRICS_URL}/quicktunnel", timeout=5)
-        host = r.json().get("hostname")
-        return f"https://{host}" if host else None
+        data = r.json()
+        host = data.get("hostname") if isinstance(data, dict) else None
+        return f"https://{host}" if isinstance(host, str) and host else None
     except (httpx.HTTPError, ValueError):
         return None
 
@@ -80,7 +87,7 @@ def test_public_url(v: dict[str, Any]) -> dict:
         r = httpx.get(f"{url}/api/health", timeout=TIMEOUT)
         if r.status_code == 200:
             return {"ok": True, "message": f"Reachable from the internet at {url}"}
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):  # a malformed address is a failure, not a crash
         pass
     return _fail(f"{url} could not be reached from the internet.")
 

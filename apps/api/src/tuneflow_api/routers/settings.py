@@ -1,5 +1,6 @@
 """Admin settings, grouped as in the setup wizard. Secret values never leave the API."""
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException
@@ -7,7 +8,15 @@ from fastapi import APIRouter, Body, HTTPException
 from tuneflow_api import connection_tests
 from tuneflow_api.auth import AdminUser, CurrentUser, Settings
 from tuneflow_api.schemas import TestResult
-from tuneflow_api.settings_service import GROUPS, SettingsService, UnknownSettingError
+from tuneflow_api.settings_service import (
+    GROUPS,
+    InvalidSettingError,
+    SettingsService,
+    UnknownSettingError,
+    validate_value,
+)
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -50,6 +59,8 @@ def update_settings(group: str, _: AdminUser, settings: Settings, values: Values
     _check_fields(group, values)
     try:
         settings.set_group(group, values)
+    except InvalidSettingError as e:
+        raise HTTPException(400, str(e)) from e
     except UnknownSettingError as e:  # defensive: service-level validation
         raise HTTPException(400, "Some of these settings are not recognised.") from e
     return _all(settings)
@@ -63,6 +74,28 @@ def test_settings(group: str, _: AdminUser, settings: Settings, values: Values =
         raise HTTPException(404, "This section has nothing to test.")
     values = values or {}
     _check_fields(group, values)
-    stored = {f.name: settings.get(f"{group}.{f.name}") for f in GROUPS[group].fields}
-    merged = {**stored, **{k: v for k, v in values.items() if v not in ("", None)}}
-    return tester(merged)
+    fields = {f.name: f for f in GROUPS[group].fields}
+    try:
+        given = {k: validate_value(fields[k], v) for k, v in values.items()}
+    except InvalidSettingError as e:
+        return {"ok": False, "message": str(e)}
+    # A saved secret is only reused for the provider/address it was saved for, so switching
+    # e.g. from Anthropic to another service never sends the Anthropic key there.
+    reusable = settings.secrets_still_valid(group, given)
+    stored = {
+        name: settings.get(f"{group}.{name}")
+        for name, f in fields.items()
+        if not f.secret or reusable[name]
+    }
+    merged = {**stored, **{k: v for k, v in given.items() if v not in ("", None)}}
+    for name, f in fields.items():
+        if f.secret and f.required and not merged.get(name) and not reusable[name]:
+            return {
+                "ok": False,
+                "message": "Paste the key for this service. The saved key belongs to the previous one.",
+            }
+    try:
+        return tester(merged)
+    except Exception:  # a Test button must always answer with a sentence, never crash
+        log.exception("connection test for %s failed unexpectedly", group)
+        return {"ok": False, "message": "Something went wrong while testing. Check the values and try again."}
