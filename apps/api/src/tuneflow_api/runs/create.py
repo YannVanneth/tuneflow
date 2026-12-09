@@ -6,13 +6,16 @@ from collections.abc import Awaitable, Callable
 
 from sqlalchemy.orm import Session
 
+from tuneflow_api.autopilot import AUTO
 from tuneflow_api.core import config
 from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.estimator.service import decide_for
 from tuneflow_api.hf_repos import RepoRefused, claim_repo
-from tuneflow_api.models import Dataset, Run, User
+from tuneflow_api.models import Dataset, Run, RunSettings, User
+from tuneflow_api.providers.vast.types import VastClient
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.lifecycle import available_budget_usd, finalize
-from tuneflow_api.runs.schemas import NewRun
+from tuneflow_api.runs.schemas import NewRun, RunChoices
 from tuneflow_api.settings_service import SettingsService
 
 log = logging.getLogger(__name__)
@@ -36,14 +39,21 @@ def money(usd: float) -> str:
     return f"${usd:,.2f}"
 
 
-async def create_run_for(db: Session, user: User, settings: SettingsService, enqueue: Enqueue, body: NewRun) -> Run:
-    """Check a new training against every rule and limit, store it and queue it. Raises RunRefused (plain message)."""
+async def create_run_for(db: Session, user: User, settings: SettingsService, enqueue: Enqueue, body: NewRun,
+                         *, vast: VastClient | None = None) -> Run:
+    """Check a new training against every rule and limit, store it with Autopilot's decision and queue it.
+    Raises RunRefused (plain message).
+
+    Autopilot decides exactly as the estimate does (estimator.service.decide_for), fitted to this run's cap with
+    the offers `vast` has now, and the decision is stored (RunSettings): the run's whole lifecycle uses it and
+    never asks Autopilot again. Without `vast`, or when Vast.ai does not answer, the decision is not fitted to
+    the price; the worker still refuses to rent anything that could cost more than the cap."""
     if not settings.get("vast.api_key") and not config.DEMO_GPU:
         raise RunRefused(400, describe("vast_not_connected").message)
     dataset = db.get(Dataset, body.dataset_id)
     if dataset is None or dataset.user_id != user.id:
         raise RunRefused(400, "We couldn't find that training file. Upload it again and try once more.")
-    if get_model(body.model_id) is None:
+    if body.model_id != AUTO and get_model(body.model_id) is None:
         raise RunRefused(400, "That model isn't available. Pick one of the offered models.")
     # A run that saves nowhere is paid for and then thrown away with the machine. (Demo mode rents and
     # charges nothing, so a demo may run without a destination.)
@@ -69,10 +79,19 @@ async def create_run_for(db: Session, user: User, settings: SettingsService, enq
         except RepoRefused as exc:
             raise RunRefused(400, str(exc)) from None
 
+    try:
+        decision, _ = await decide_for(db, user, dataset, body, body.max_spend_usd, team_cap, vast)
+    except Exception as exc:  # noqa: BLE001 - Vast.ai not answering: keep the un-fitted decision (see above)
+        log.warning("could not fit Autopilot's decision to offers: %s", exc)
+        decision, _ = await decide_for(db, user, dataset, body, body.max_spend_usd, team_cap, None)
+
     run = Run(id="run_" + secrets.token_hex(8), user_id=user.id, name=body.name.strip() or "Training",
-              dataset_id=dataset.id, model_id=body.model_id, effort=body.effort, status="queued",
+              dataset_id=dataset.id, model_id=decision.model_id, effort=body.effort, status="queued",
               cost_cap_usd=body.max_spend_usd, hf_repo=(body.hf_repo or "").strip() or None)
     db.add(run)
+    choices = RunChoices.model_validate(body.model_dump(include=set(RunChoices.model_fields)))
+    db.add(RunSettings(run_id=run.id, choices_json=choices.model_dump_json(),
+                       decision_json=decision.model_dump_json()))
     db.commit()
     try:
         await enqueue("start_run", run.id)

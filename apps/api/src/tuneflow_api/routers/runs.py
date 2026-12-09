@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.core import config
 from tuneflow_api.models import Run, RunEvent, User
+from tuneflow_api.routers.estimates import Vast
 from tuneflow_api.runs.create import (  # noqa: F401 - re-exported for older imports
     HF_NOT_SET_UP,
     NO_DESTINATION,
@@ -62,9 +63,10 @@ def get_visible_run(db, user: User, run_id: str) -> Run:
 
 
 @router.post("", status_code=201, response_model=RunDetail)
-async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: Settings, enqueue: EnqueueDep):
+async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: Settings, enqueue: EnqueueDep,
+                     vast: Vast):
     try:
-        run = await create_run_for(db, user, settings, enqueue, body)
+        run = await create_run_for(db, user, settings, enqueue, body, vast=vast)
     except RunRefused as exc:
         raise HTTPException(exc.status, exc.message) from None
     return run_detail(db, run, is_admin=user.role == "admin")

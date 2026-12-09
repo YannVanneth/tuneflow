@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from tuneflow_api.autopilot import Decision, decide
 from tuneflow_api.core.instance_key import install_id as install_id_for
 from tuneflow_api.estimator import rank_offers, training_plan, transfer_usd
 from tuneflow_api.estimator.catalog import get_model
@@ -35,7 +36,17 @@ from tuneflow_api.estimator.estimate import (
     offer_query,
     offer_usd_high,
 )
-from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunCharge, RunEvent, User
+from tuneflow_api.estimator.service import autopilot_input
+from tuneflow_api.models import (
+    Artifact,
+    Dataset,
+    Instance,
+    Run,
+    RunCharge,
+    RunEvent,
+    RunSettings,
+    User,
+)
 from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
 from tuneflow_api.runs.budget import available_budget_usd, reserved_usd  # noqa: F401 (re-exported)
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
@@ -43,6 +54,7 @@ from tuneflow_api.runs.schemas import (
     ACTIVE_PHASES,
     FINAL_PHASES,
     STAGE_TO_PHASE,
+    RunChoices,
 )
 from tuneflow_api.runs.tokens import run_token
 
@@ -278,25 +290,33 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
         await fail(db, vast, run, "upload_failed", "no Hugging Face token is saved in Settings")
         return
 
-    # Priced exactly like POST /api/runs/estimate (same query, same estimator), so the GPU, the worst case
-    # checked against the limits and the stored estimate are the ones the person saw before pressing Start.
-    plan = training_plan(model, dataset.n_examples, dataset.n_tokens, run.effort)
+    # Priced exactly like POST /api/runs/estimate (same estimator, same speed ranking), with the decision
+    # Autopilot made when the run was created (stored in run_settings, never made again), so the GPU, the worst
+    # case checked against the limits and the stored estimate are the ones the person saw before pressing Start.
+    stored = db.get(RunSettings, run.id) or _settings_for_older_run(db, run, dataset, user)
+    choices = RunChoices.model_validate_json(stored.choices_json)
+    basis = Decision.model_validate_json(stored.decision_json)
+    speed = choices.speed
+    quant = choices.gguf_quant or gguf_quant
+    plan = training_plan(model, dataset.n_examples, dataset.n_tokens, basis)
     disk = disk_gb(model)
     try:
-        offers = await vast.search_offers(offer_query(model, run.effort, team_cap_usd))
+        offers = await vast.search_offers(offer_query(model, basis, team_cap_usd))
     except VastError as exc:
         await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
         return
     try:
-        estimate = estimate_run(db, user, dataset, model, run.effort, offers, team_cap_usd, exclude_run_id=run.id)
+        estimate = estimate_run(db, user, dataset, model, basis, offers, team_cap_usd, exclude_run_id=run.id,
+                                speed=speed)
     except NoOfferFits as exc:
         await fail(db, vast, run, "no_gpu_available", str(exc))
         return
+    estimate = estimate.model_copy(update={"decision": basis})
     run.estimate_json = estimate.model_dump_json()
     db.commit()
     budget = min(run.cost_cap_usd, available_budget_usd(db, user, exclude_run_id=run.id))
     candidates = [
-        o for o in rank_offers(offers, model, dataset.n_tokens, run.effort, epochs=plan.epochs)
+        o for o in rank_offers(offers, model, dataset.n_tokens, basis, epochs=plan.epochs, speed=speed)
         if offer_usd_high(o, model, dataset.n_tokens, plan.epochs) <= budget + 1e-9
     ]
     if not candidates:
@@ -308,7 +328,8 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     token = run_token(hmac_key, run.id, "events")
     spec = compile_jobspec(run=run, dataset=dataset, model=model, plan=plan, public_url=public_url,
                            token=run_token(hmac_key, run.id, "data"),
-                           hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=gguf_quant)
+                           hf_token_env=HF_TOKEN_ENV if run.hf_repo else None, gguf_quant=quant,
+                           compare=choices.compare)
     spec_json = spec.model_dump_json()
     env = {JOBSPEC_ENV: base64.b64encode(spec_json.encode()).decode(), CALLBACK_TOKEN_ENV: token}
     if run.hf_repo and hf_token:
@@ -345,6 +366,18 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
 
     await fail(db, vast, run, "no_gpu_available", "; ".join(tried))
     await _destroy_by_label(vast, run.id)
+
+
+def _settings_for_older_run(db: Session, run: Run, dataset: Dataset, user: User) -> RunSettings:
+    """A run queued before Autopilot existed (no run_settings): its choices are its model and effort, decided once
+    now (not fitted to offers: the cap check below still refuses anything over the cap) and stored like any other."""
+    choices = RunChoices(dataset_id=dataset.id, model_id=run.model_id, effort=run.effort)
+    budget = min(run.cost_cap_usd, available_budget_usd(db, user, exclude_run_id=run.id))
+    decision = decide(autopilot_input(dataset, choices, budget))
+    row = RunSettings(run_id=run.id, choices_json=choices.model_dump_json(), decision_json=decision.model_dump_json())
+    db.add(row)
+    db.commit()
+    return row
 
 
 async def _adopt_lost_rental(db: Session, vast: VastClient, run: Run, offer: Offer, label: str,

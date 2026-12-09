@@ -14,8 +14,13 @@ Rough rules, good enough to pick a GPU and show a price before anything is spent
 import re
 from dataclasses import dataclass
 
+from tuneflow_api.autopilot import Decision, Speed
 from tuneflow_api.providers.vast.types import Offer
 from tuneflow_api.runs.schemas import Effort, ModelCard
+
+# What a price is worked out for: Autopilot's decision (M5), or only an effort (M3 callers and runs created before
+# M5, which train with QLoRA at a 2,048 length).
+Plan = Effort | Decision
 
 # --- time on the rented machine, by phase ---
 IMAGE_PULL_HOURS = 10 / 60  # pulling the runner image onto a fresh machine
@@ -90,23 +95,29 @@ class TrainPlan:
     lr: float
     batch_size: int
     grad_accum: int
+    method: str = "qlora"
+    objective: str | None = None  # None = from the data format (preference data -> dpo)
 
 
-def training_method(effort: Effort) -> str:
-    """Every effort trains with QLoRA for now; full-precision LoRA arrives with Autopilot (M5)."""
-    return "qlora"
+def training_method(plan: Plan) -> str:
+    """QLoRA, unless Autopilot decided otherwise."""
+    return plan.method if isinstance(plan, Decision) else "qlora"
 
 
-def training_plan(model: ModelCard, n_examples: int, n_tokens: int, effort: Effort) -> TrainPlan:
-    """Hyperparameters for this model, data size and effort (Autopilot's job in M5; simple rules for now)."""
-    epochs = {"quick": 1.0, "standard": 3.0 if n_examples < 2000 else 1.0, "thorough": 3.0}[effort]
+def training_plan(model: ModelCard, n_examples: int, n_tokens: int, plan: Plan) -> TrainPlan:
+    """Hyperparameters: Autopilot's decision as it is, or the M3 rules for a bare effort."""
+    if isinstance(plan, Decision):
+        return TrainPlan(epochs=plan.epochs, max_seq_len=plan.max_seq_len, lora_r=plan.lora_r,
+                         lr=plan.learning_rate, batch_size=plan.batch_size, grad_accum=plan.grad_accum,
+                         method=plan.method, objective=plan.objective)
+    epochs = {"quick": 1.0, "standard": 3.0 if n_examples < 2000 else 1.0, "thorough": 3.0}[plan]
     return TrainPlan(epochs=epochs, max_seq_len=2048, lora_r=16, lr=2e-4, batch_size=2, grad_accum=4)
 
 
-def required_vram_gb(model: ModelCard, effort: Effort) -> float:
-    """GPU memory needed per GPU for QLoRA training at the plan's sequence length."""
-    seq_k = 2048 / 1024
-    weights = model.size_b * BYTES_PER_PARAM[training_method(effort)]
+def required_vram_gb(model: ModelCard, plan: Plan) -> float:
+    """GPU memory needed per GPU for training with the plan's method at its sequence length."""
+    seq_k = (plan.max_seq_len if isinstance(plan, Decision) else 2048) / 1024
+    weights = model.size_b * BYTES_PER_PARAM[training_method(plan)]
     activations = model.size_b * ACTIVATION_GB_PER_B_PER_1K * seq_k
     need = (weights + activations + CUDA_CONTEXT_GB) * VRAM_MARGIN
     return round(max(model.min_vram_gb, need), 1)
@@ -195,18 +206,24 @@ def expected_usd(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -
 
 
 def rank_offers(
-    offers: list[Offer], model: ModelCard, n_tokens: int, effort: Effort, *, epochs: float | None = None
+    offers: list[Offer], model: ModelCard, n_tokens: int, plan: Plan, *, epochs: float | None = None,
+    speed: Speed = "cheapest",
 ) -> list[Offer]:
-    """Offers that fit, cheapest expected *total* cost first.
+    """Offers that fit, best first for the person's speed choice: the lowest expected *total* cost ("cheapest"),
+    the fewest hours ("fastest"), or the lowest cost x hours^0.5 ("balanced").
 
-    `epochs` defaults to the effort's largest number of passes (the exact one depends on the number
-    of examples, which the caller may pass).
+    `epochs` defaults to the plan's number of passes (for a bare effort, its largest; the exact one depends on
+    the number of examples, which the caller may pass).
     """
-    need = required_vram_gb(model, effort)
+    need = required_vram_gb(model, plan)
     if epochs is None:
-        epochs = training_plan(model, 0, n_tokens, effort).epochs
+        epochs = training_plan(model, 0, n_tokens, plan).epochs
 
-    def total(o: Offer) -> tuple[float, float]:
-        return (expected_usd(o, model, n_tokens, epochs), o.dph_usd)
+    def key(o: Offer) -> tuple[float, float]:
+        usd = expected_usd(o, model, n_tokens, epochs)
+        if speed == "cheapest":
+            return (usd, o.dph_usd)
+        hours = expected_hours(o, model, n_tokens, epochs)
+        return (hours, usd) if speed == "fastest" else (usd * hours**0.5, usd)
 
-    return sorted((o for o in offers if o.gpu_ram_gb >= need), key=total)
+    return sorted((o for o in offers if o.gpu_ram_gb >= need), key=key)

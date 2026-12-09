@@ -2,7 +2,10 @@
 
 from sqlalchemy.orm import Session
 
+from tuneflow_api.autopilot import Speed
+from tuneflow_api.autopilot.rules import say
 from tuneflow_api.estimator import (
+    Plan,
     rank_offers,
     required_vram_gb,
     result_gb,
@@ -13,7 +16,7 @@ from tuneflow_api.estimator import (
 from tuneflow_api.models import Dataset, User
 from tuneflow_api.providers.vast.types import Offer, OfferQuery
 from tuneflow_api.runs.budget import available_budget_usd
-from tuneflow_api.runs.schemas import Effort, Estimate, ModelCard
+from tuneflow_api.runs.schemas import Estimate, ModelCard
 
 HIGH_FACTOR = 1.5  # usd_high = 1.5 x the expected total + 15 minutes of price
 SLACK_HOURS = 0.25
@@ -34,12 +37,19 @@ def disk_gb(model: ModelCard) -> float:
     return max(60.0, round(model.size_b * 5 + 40))
 
 
-def offer_query(model: ModelCard, effort: Effort, team_cap_usd: float) -> OfferQuery:
+def offer_query(model: ModelCard, plan: Plan, team_cap_usd: float) -> OfferQuery:
     """The Vast search behind every price: the estimate shown before starting and the rental itself use this
     same query, so the run rents from the offers the person was priced on. No machine may cost more per hour
     than a whole run may spend."""
-    return OfferQuery(min_gpu_ram_gb=required_vram_gb(model, effort), max_dph_usd=team_cap_usd,
+    return OfferQuery(min_gpu_ram_gb=required_vram_gb(model, plan), max_dph_usd=team_cap_usd,
                       min_disk_gb=disk_gb(model))
+
+
+def wide_offer_query(candidates: list[tuple[ModelCard, Plan]], team_cap_usd: float) -> OfferQuery:
+    """One search that covers every decision Autopilot may step down to: the least GPU memory any of them needs
+    and the most disk. Each candidate then keeps only the offers with enough memory for it (rank_offers)."""
+    return OfferQuery(min_gpu_ram_gb=min(required_vram_gb(m, p) for m, p in candidates), max_dph_usd=team_cap_usd,
+                      min_disk_gb=max(disk_gb(m) for m, _ in candidates))
 
 
 def offer_usd_high(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
@@ -64,14 +74,16 @@ def estimate_run(
     user: User,
     dataset: Dataset,
     model: ModelCard,
-    effort: Effort,
+    effort: Plan,
     offers: list[Offer],
     run_cap_usd: float,
     *,
     exclude_run_id: str | None = None,
+    speed: Speed = "cheapest",
 ) -> Estimate:
+    """The price of training `model` with `effort` (an Autopilot decision, or a bare effort for M3 callers)."""
     plan = training_plan(model, dataset.n_examples, dataset.n_tokens, effort)
-    ranked = rank_offers(offers, model, dataset.n_tokens, effort, epochs=plan.epochs)
+    ranked = rank_offers(offers, model, dataset.n_tokens, effort, epochs=plan.epochs, speed=speed)
     if not ranked:
         raise NoOfferFits(f"no offer with at least {required_vram_gb(model, effort)} GB of GPU memory")
     best = ranked[0]
@@ -90,8 +102,7 @@ def estimate_run(
     explanations = [
         (f"Using the {best.gpu_name} GPU, which has {best.gpu_ram_gb:.0f} GB of memory, because this "
         f"model needs at least {need:.0f} GB to learn."),
-        (f"It has the lowest expected total cost of the {len(ranked)} suitable machines available right now."
-         if len(ranked) > 1 else "It is the only suitable machine available right now."),
+        say(f"gpu_{speed}", n=f"{len(ranked):,}") if len(ranked) > 1 else say("gpu_only"),
         (f"Learning from your {dataset.n_examples:,} examples should take {_duration(phases.train_hours)}, "
          f"plus {_duration(phases.boot_hours)} to start the machine and load the model and "
          f"{_duration(phases.check_hours + phases.export_hours + phases.save_hours)} to check and save the "
