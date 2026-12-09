@@ -187,3 +187,144 @@ def test_host_memory_error_is_unknown_not_out_of_memory(stages, tmp_path):
     assert code == "unknown"
     assert "host memory" in detail
     assert classify(MemoryError("out of memory")) == "unknown"
+
+
+# --- C1: a failure after training must not throw the trained model away -----------------
+
+DATA = Path(__file__).parent / "fixtures/data"
+
+
+def _record(ran, name):
+    return lambda ctx: ran.append(name)
+
+
+def _warnings(reporter):
+    return [c[2] for c in reporter.calls if c[0] == "log" and c[1] == "warning"]
+
+
+class MessageReporter(ListReporter):
+    def __init__(self):
+        super().__init__()
+        self.status_messages: dict[str, str] = {}
+
+    def status(self, status, message=""):
+        super().status(status, message)
+        self.status_messages[status] = message
+
+
+@pytest.mark.parametrize("stage", ["evaluate", "compare", "export_gguf"])
+def test_best_effort_stage_failure_still_uploads_and_succeeds(stages, tmp_path, stage):
+    ran = []
+    for name in STAGE_NAMES:
+        stages.register_stage(name, _record(ran, name))
+
+    def boom(ctx):
+        raise RunnerError("unknown", f"{stage} blew up")
+
+    stages.register_stage(stage, boom)
+    ctx = make_ctx(tmp_path, reporter=MessageReporter())
+
+    assert stages.run_pipeline(ctx) == 0
+    assert "upload" in ran
+    assert ctx.reporter.failures() == []
+    assert ctx.reporter.statuses()[-1] == "succeeded"
+    assert any(stage in w and "blew up" in w for w in _warnings(ctx.reporter))
+    assert stage in ctx.skipped
+    assert stage in ctx.reporter.status_messages["succeeded"]
+
+
+def test_best_effort_warning_is_redacted(stages, tmp_path, monkeypatch):
+    import io
+
+    from tuneflow_runner.redact import Redactor
+    from tuneflow_runner.reporter import JsonlReporter
+
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_SECRET123")
+    spec = make_spec()
+    buf = io.StringIO()
+    reporter = JsonlReporter(buf, run_id=spec.run_id, redactor=Redactor.from_spec(spec))
+
+    def boom(ctx):
+        raise RuntimeError("401 for token hf_SECRET123")
+
+    stages.register_stage("compare", boom)
+    assert stages.run_pipeline(make_ctx(tmp_path, spec, reporter)) == 0
+    assert "hf_SECRET123" not in buf.getvalue()
+    events = [json.loads(line) for line in buf.getvalue().splitlines()]
+    assert any(e["kind"] == "log" and e["level"] == "warning" for e in events)
+
+
+def test_merge_failure_still_uploads_the_adapter(stages, tmp_path):
+    ran = []
+    dest = tmp_path / "dest"
+    spec = make_spec(gguf=["q4_k_m"])
+    spec = JobSpec.model_validate(
+        {**spec.model_dump(mode="json"), "outputs": [{"type": "local", "path": str(dest)}]}
+    )
+
+    def train(ctx):
+        adapter = ctx.workdir / "adapter"
+        adapter.mkdir()
+        (adapter / "adapter_config.json").write_text("{}")
+        ctx.adapter_dir = adapter
+
+    def merge(ctx):
+        ctx.merged_dir = ctx.workdir / "half-merged"  # set before the failure
+        raise RuntimeError("merge exploded")
+
+    stages.register_stage("load_and_train", train)
+    stages.register_stage("merge", merge)
+    stages.register_stage("export_gguf", _record(ran, "export_gguf"))
+    stages.register_stage("upload", pipeline._REAL_STAGES["upload"])
+    ctx = make_ctx(tmp_path / "work", spec, MessageReporter())
+    ctx.workdir.mkdir()
+
+    assert stages.run_pipeline(ctx) == 0
+    assert (dest / spec.run_id / "adapter" / "adapter_config.json").exists()
+    assert not (dest / spec.run_id / "half-merged").exists()
+    assert ran == []  # GGUF needs the merged model
+    assert ctx.skipped == ["merge", "export_gguf"]
+    assert ctx.reporter.statuses()[-1] == "succeeded"
+    assert any("merge exploded" in w for w in _warnings(ctx.reporter))
+
+
+def test_cancel_during_a_best_effort_stage_still_cancels(stages, tmp_path):
+    def stop(ctx):
+        raise KeyboardInterrupt
+
+    stages.register_stage("evaluate", stop)
+    ctx = make_ctx(tmp_path)
+    assert stages.run_pipeline(ctx) == 1
+    assert ctx.reporter.failures()[0][0] == "cancelled"
+    assert "upload" not in ctx.reporter.statuses()
+
+
+def test_bad_compare_file_fails_before_training(stages, tmp_path):
+    bad = tmp_path / "questions.jsonl"
+    bad.write_text('{"question": "ok?"}\n{"nope": 1}\n')
+    data = json.loads(EXAMPLE.read_text())
+    data["engine"] = "trl"
+    data["data"]["url"] = (DATA / "chat.jsonl").as_uri()
+    data["post"]["compare_questions_url"] = bad.as_uri()
+    ran = []
+    stages.register_stage("prepare_data", pipeline._REAL_STAGES["prepare_data"])
+    stages.register_stage("load_and_train", _record(ran, "load_and_train"))
+    ctx = make_ctx(tmp_path, JobSpec.model_validate(data))
+
+    assert stages.run_pipeline(ctx) == 2
+    [(code, detail)] = ctx.reporter.failures()
+    assert code == "bad_data"
+    assert "question" in detail
+    assert ran == []
+
+
+def test_good_compare_file_is_read_once_in_prepare_data(stages, tmp_path):
+    data = json.loads(EXAMPLE.read_text())
+    data["data"]["url"] = (DATA / "chat.jsonl").as_uri()
+    data["post"]["compare_questions_url"] = (DATA / "questions.jsonl").as_uri()
+    ctx = make_ctx(tmp_path, JobSpec.model_validate(data))
+    pipeline._REAL_STAGES["prepare_data"](ctx)
+    assert ctx.compare_questions == [
+        "What is the capital of Cambodia?",
+        "How do I reset my password?",
+    ]

@@ -109,7 +109,9 @@ class RunContext:
     gguf_files: list[Path] = field(default_factory=list)  # set by export_gguf
     modelfile: Path | None = None  # set by export_gguf
     compare_file: Path | None = None  # set by compare
+    compare_questions: list[str] | None = None  # set by prepare_data, checked before training
     metrics: dict[str, float] = field(default_factory=dict)
+    skipped: list[str] = field(default_factory=list)  # optional stages that could not finish
 
 
 @runtime_checkable

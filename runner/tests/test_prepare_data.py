@@ -50,6 +50,7 @@ class ExplodingEngine:
 def make_ctx(tmp_path, data_file: Path, fmt: str, eval_split=0.05, seed=42) -> RunContext:
     raw = json.loads(EXAMPLE.read_text())
     raw["data"] = {"url": data_file.as_uri(), "format": fmt, "eval_split": eval_split}
+    raw["post"]["compare_questions_url"] = None  # these tests are about the dataset
     raw["train"]["seed"] = seed
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)

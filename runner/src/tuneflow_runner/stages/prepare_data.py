@@ -1,7 +1,8 @@
 """prepare_data: download the dataset, check every line, write canonical train/eval JSONL.
 
 Runs before any model is loaded, so a malformed file fails fast (`bad_data`, naming the first
-bad line) without paying for a model download. Error details name line numbers and column
+bad line) without paying for a model download. The comparison questions file is fetched and
+checked here too, for the same reason. Error details name line numbers and column
 names only, never row contents.
 """
 
@@ -71,6 +72,25 @@ def prepare_data(ctx: RunContext) -> None:
         f"Prepared {len(rows)} {data.format} examples: "
         f"{len(train)} for training, {len(held_out)} held out for evaluation"
     )
+
+    questions_url = ctx.spec.post.compare_questions_url
+    if questions_url:
+        path = download(questions_url, ctx.workdir / "compare" / "questions.jsonl")
+        ctx.compare_questions = read_compare_questions(path)
+        ctx.reporter.log(f"Read {len(ctx.compare_questions)} comparison questions")
+
+
+def read_compare_questions(path: Path) -> list[str]:
+    """The `question` of every line; a bad or empty file is bad_data."""
+    questions = []
+    for lineno, obj in read_jsonl_objects(path):
+        q = obj.get("question")
+        if not isinstance(q, str) or not q.strip():
+            raise RunnerError("bad_data", f"questions line {lineno}: missing 'question' text")
+        questions.append(q)
+    if not questions:
+        raise RunnerError("bad_data", "the comparison questions file is empty")
+    return questions
 
 
 def read_jsonl_objects(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
