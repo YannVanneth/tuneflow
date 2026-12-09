@@ -16,4 +16,60 @@ export const KM: Record<string, string> = {
   "Your AI, trained your way": "AI របស់អ្នក បង្វឹកតាមរបៀបរបស់អ្នក",
   "Teach an AI model with your own examples — no code, no setup headaches.":
     "បង្រៀនម៉ូដែល AI ដោយប្រើឧទាហរណ៍របស់អ្នកផ្ទាល់ — គ្មានកូដ គ្មានការរៀបចំស្មុគស្មាញ។",
+
+  // Login and setup wizard
+  "Sign in to {name}": "ចូលទៅកាន់ {name}",
+  "Enter your email and password.": "សូមបញ្ចូលអ៊ីមែល និងពាក្យសម្ងាត់របស់អ្នក។",
+  "Signing in did not work. Please try again.": "ការចូលមិនបានសម្រេច។ សូមព្យាយាមម្តងទៀត។",
+  "Forgot your password? Ask your admin to set a new one.": "ភ្លេចពាក្យសម្ងាត់? សូមឱ្យអ្នកគ្រប់គ្រងកំណត់ថ្មីឱ្យ។",
+  Setup: "ការរៀបចំ",
+  "Setup steps": "ជំហានរៀបចំ",
+  optional: "មិនបង្ខំ",
+  "Step {n} of {total}": "ជំហាន {n} នៃ {total}",
+  "Admin account": "គណនីអ្នកគ្រប់គ្រង",
+  "Public address": "អាសយដ្ឋានសាធារណៈ",
+  "AI provider": "អ្នកផ្តល់សេវា AI",
+  "Team defaults": "លំនាំដើមរបស់ក្រុម",
+  Done: "រួចរាល់",
+  "Create the admin account": "បង្កើតគណនីអ្នកគ្រប់គ្រង",
+  "You will look after this space: invite your team, set budgets and connect services.":
+    "អ្នកនឹងមើលថែកន្លែងនេះ៖ អញ្ជើញក្រុម កំណត់ថវិកា និងភ្ជាប់សេវាផ្សេងៗ។",
+  "The rented training computers need a way to reach this app over the internet.":
+    "កុំព្យូទ័រជួលសម្រាប់បង្វឹក ត្រូវការផ្លូវមកដល់កម្មវិធីនេះតាមអ៊ីនធឺណិត។",
+  "Vast.ai rents out the powerful computers that do the training, by the hour.":
+    "Vast.ai ជួលកុំព្យូទ័រខ្លាំងៗ ដែលធ្វើការបង្វឹក គិតជាម៉ោង។",
+  "An AI service helps turn your documents into practice examples for your model.":
+    "សេវា AI ជួយបំប្លែងឯកសាររបស់អ្នកទៅជាឧទាហរណ៍សម្រាប់បង្វឹកម៉ូដែល។",
+  "Lets people save finished models to their own Google Drive. You can do this later.":
+    "អនុញ្ញាតឱ្យមនុស្សរក្សាទុកម៉ូដែលដែលបានបញ្ចប់ទៅ Google Drive ផ្ទាល់ខ្លួន។ អ្នកអាចធ្វើពេលក្រោយ។",
+  "Lets people publish finished models on Hugging Face. You can do this later.":
+    "អនុញ្ញាតឱ្យមនុស្សផ្សាយម៉ូដែលដែលបានបញ្ចប់នៅលើ Hugging Face។ អ្នកអាចធ្វើពេលក្រោយ។",
+  "Spending limits that keep costs safe. Each person's budget can be changed later.":
+    "ដែនកំណត់ការចំណាយ ដើម្បីការពារថ្លៃដើម។ ថវិការបស់ម្នាក់ៗអាចប្តូរពេលក្រោយ។",
+  "Create account": "បង្កើតគណនី",
+  "At least 8 characters.": "យ៉ាងតិច ៨ តួអក្សរ។",
+  "Use at least 8 characters.": "សូមប្រើយ៉ាងតិច ៨ តួអក្សរ។",
+  "Enter a valid email address, for example name@example.com.": "សូមបញ្ចូលអ៊ីមែលត្រឹមត្រូវ ឧទាហរណ៍ name@example.com។",
+  "Creating the account did not work. Please try again.": "ការបង្កើតគណនីមិនបានសម្រេច។ សូមព្យាយាមម្តងទៀត។",
+  "Something went wrong. Please try again.": "មានបញ្ហាអ្វីមួយ។ សូមព្យាយាមម្តងទៀត។",
+  "Save & continue": "រក្សាទុក ហើយបន្ត",
+  Skip: "រំលង",
+  "Saved.": "បានរក្សាទុក។",
+  "Saving did not work. Please try again.": "ការរក្សាទុកមិនបានសម្រេច។ សូមព្យាយាមម្តងទៀត។",
+  "Fill this in to continue.": "សូមបំពេញចំណុចនេះ ដើម្បីបន្ត។",
+  "Already saved. Leave this blank to keep it, or paste a new one.": "បានរក្សាទុករួចហើយ។ ទុកទទេដើម្បីរក្សាវា ឬបិទភ្ជាប់ថ្មី។",
+  "Advanced settings": "ការកំណត់កម្រិតខ្ពស់",
+  "The test could not run. Please try again.": "មិនអាចសាកល្បងបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "Redirect address": "អាសយដ្ឋានបញ្ជូនបន្ត",
+  Copy: "ចម្លង",
+  Copied: "បានចម្លង",
+  "Open console.cloud.google.com and create a project (any name).": "បើក console.cloud.google.com ហើយបង្កើតគម្រោងមួយ (ឈ្មោះអ្វីក៏បាន)។",
+  "Turn on the Google Drive API for that project.": "បើក Google Drive API សម្រាប់គម្រោងនោះ។",
+  "Under Credentials, create an OAuth client ID of type “Web application”.": "នៅក្នុង Credentials បង្កើត OAuth client ID ប្រភេទ “Web application”។",
+  "Paste the address below into “Authorised redirect URIs” and save.": "បិទភ្ជាប់អាសយដ្ឋានខាងក្រោមទៅក្នុង “Authorised redirect URIs” ហើយរក្សាទុក។",
+  "Copy the Client ID and Client secret Google shows you into the boxes above.": "ចម្លង Client ID និង Client secret ដែល Google បង្ហាញ ទៅក្នុងប្រអប់ខាងលើ។",
+  "Your team space is ready": "កន្លែងធ្វើការរបស់ក្រុមអ្នករួចរាល់ហើយ",
+  "You can change any of these settings later in Admin → Settings, and invite your team from Admin → Team.":
+    "អ្នកអាចប្តូរការកំណត់ទាំងនេះពេលក្រោយនៅ អ្នកគ្រប់គ្រង → ការកំណត់ ហើយអញ្ជើញក្រុមនៅ អ្នកគ្រប់គ្រង → ក្រុម។",
+  "Go to my workspace": "ទៅកាន់កន្លែងធ្វើការរបស់ខ្ញុំ",
 };
