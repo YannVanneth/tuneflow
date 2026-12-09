@@ -377,3 +377,59 @@ def test_hidden_events_never_leave_a_member_with_an_empty_page(client, app, data
     _member_run_with_events(client, app, data_dir, events)
     page = client.get("/api/runs/run_test/events", params={"limit": 2}).json()
     assert [e["seq"] for e in page] == [5]
+
+
+# --- #9 a run never stays "queued" forever --------------------------------------------------------
+
+
+def test_watchdog_fails_runs_queued_too_long_without_charging(lc):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from tests.fakes.vast import FakeVast
+    from tests.helpers_runs import make_run
+    from tuneflow_api.models import Run
+    from tuneflow_api.runs import lifecycle
+
+    db, user, ds = lc
+    now = datetime.now(UTC)
+    make_run(db, user, ds, run_id="run_lost", created_at=now - timedelta(minutes=11))
+    make_run(db, user, ds, run_id="run_new", created_at=now - timedelta(minutes=5))
+    asyncio.run(lifecycle.watchdog(db, FakeVast(), now=now))
+    db.expire_all()
+    lost = db.get(Run, "run_lost")
+    assert lost.status == "failed" and lost.failure_code == "unknown" and lost.finished_at is not None
+    assert lost.spent_usd == 0
+    assert db.get(Run, "run_new").status == "queued"
+
+
+def test_start_job_that_crashes_before_renting_fails_the_run(app, data_dir, monkeypatch):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from tests.helpers_runs import make_dataset, make_run, make_user
+    from tuneflow_api import worker
+    from tuneflow_api.models import Run
+    from tuneflow_api.settings_service import SettingsService
+
+    with TestClient(app):
+        db = app.state.session_factory()
+        user = make_user(db)
+        make_run(db, user, make_dataset(db, user, data_dir), hf_repo="team/bot")
+        SettingsService(db, app.state.keys).set_group("vast", {"api_key": "vk"})
+        db.close()
+
+        def boom(_):
+            raise RuntimeError("tunnel metrics unreachable")
+
+        monkeypatch.setattr(worker, "resolve_public_url", boom)
+        from tests.fakes.vast import FakeVast
+
+        ctx, _ = _worker_ctx(app)
+        ctx["vast_factory"] = lambda key: FakeVast()
+        asyncio.run(worker.start_run(ctx, "run_test"))
+        db = app.state.session_factory()
+        run = db.get(Run, "run_test")
+        assert run.status == "failed" and run.failure_code == "unknown" and run.spent_usd == 0
+        db.close()

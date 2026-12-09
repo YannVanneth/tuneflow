@@ -80,7 +80,21 @@ async def _vast(ctx: dict, settings: SettingsService):
 
 
 async def start_run(ctx: dict, run_id: str) -> None:
-    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+    async with _session(ctx) as (db, settings):
+        try:
+            await _start_run(ctx, db, settings, run_id)
+        except Exception as exc:
+            # Crashed before lifecycle.start_run took over (it handles its own failures): don't leave the run
+            # queued, holding its cap against the monthly budget. Nothing was rented yet.
+            log.exception("start_run job for %s crashed", run_id)
+            db.rollback()
+            run = db.get(Run, run_id)
+            if run is not None and run.status == "queued":
+                lifecycle.finalize(db, run, "failed", "unknown", f"the start job crashed: {type(exc).__name__}")
+
+
+async def _start_run(ctx: dict, db, settings: SettingsService, run_id: str) -> None:
+    async with _vast(ctx, settings) as vast:
         run = db.get(Run, run_id)
         if run is None or run.status != "queued":
             return

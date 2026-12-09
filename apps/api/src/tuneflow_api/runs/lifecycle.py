@@ -52,6 +52,7 @@ JOBSPEC_ENV = "TF_JOBSPEC_B64"
 ONSTART = f'echo "${JOBSPEC_ENV}" | base64 -d > /job.json && tuneflow-runner run --spec /job.json'
 MAX_CREATE_TRIES = 3
 PROVISION_TIMEOUT = timedelta(minutes=10)
+QUEUED_TIMEOUT = timedelta(minutes=10)  # the worker never picked the run up (lost job, worker down)
 BOOT_TIMEOUT = timedelta(minutes=25)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
 LIVE_INSTANCE = ("creating", "running", "destroy_failed")
@@ -410,6 +411,11 @@ async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = 
     Without a Vast client the runs are still stopped (cap, timeouts, cancels); their machines cannot be
     destroyed, so teardown logs them loudly and every tick tries again."""
     now = now or _now()
+    # Queued too long: the job was lost or crashed before renting. Nothing was rented, so nothing was
+    # charged (spent stays 0), and failing it frees its cap from the person's monthly budget.
+    for run in db.scalars(select(Run).where(Run.status == "queued")).all():
+        if now - aware(run.created_at) > QUEUED_TIMEOUT:
+            finalize(db, run, "failed", "unknown", "the worker never started this run", at=now)
     for run in db.scalars(select(Run).where(Run.status.in_(ACTIVE_PHASES - {"queued"}))).all():
         try:
             await _watch_one(db, vast, run, now)
