@@ -264,6 +264,21 @@
           "step": null,
           "unit": null,
           "placeholder": null
+        },
+        {
+          "key": "allow_interruptible",
+          "label": "Allow cheaper computers that can be taken back",
+          "help": "Costs less. If the computer is taken back, training saves its progress and continues on another one.",
+          "kind": "toggle",
+          "group": "advanced",
+          "default": false,
+          "auto_allowed": false,
+          "options": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "placeholder": null
         }
       ]
     },

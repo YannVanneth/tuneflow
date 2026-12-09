@@ -137,3 +137,12 @@ def test_validate_refuses_graphs_the_canvas_cannot_make(change):
         validate_graph(g)
     message = str(exc.value)
     assert message.endswith(".") and "api_key" not in message and "ghost" not in message
+
+
+def test_budget_step_can_allow_interruptible_computers():
+    g = pipeline(("data", {"dataset_id": "ds_9"}), ("brain", {}), ("teach", {}),
+                 ("compute", {"allow_interruptible": True}))
+    choices, problems = compile_graph(g)
+    assert problems == [] and choices.advanced.allow_interruptible is True
+    choices, _ = compile_graph(pipeline(("data", {"dataset_id": "ds_9"}), ("brain", {}), ("teach", {}), ("compute", {})))
+    assert choices.advanced.allow_interruptible is False
