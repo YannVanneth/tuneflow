@@ -11,3 +11,9 @@ DEFAULT_DATABASE_URL = os.environ.get(
 )
 DEFAULT_REDIS_URL = os.environ.get("TUNEFLOW_REDIS_URL", "redis://redis:6379/0")
 TUNNEL_METRICS_URL = os.environ.get("TUNEFLOW_TUNNEL_METRICS_URL", "http://tunnel:2000")
+
+# GPU demo mode, for trying the whole flow with no Vast.ai account: nothing is rented and nothing is charged.
+# Only the literal "1" turns it on (docker-compose.demo.yml); it is never on by default.
+DEMO_GPU = os.environ.get("TUNEFLOW_DEMO_GPU") == "1"
+# How long one simulated training takes, start to finish (tests shorten it).
+DEMO_GPU_SECONDS = float(os.environ.get("TUNEFLOW_DEMO_GPU_SECONDS", "180"))

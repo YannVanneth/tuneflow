@@ -28,7 +28,11 @@ WORKER_DOWN = "The app's background worker isn't reachable right now. Wait a min
 
 
 def get_enqueue(request: Request) -> Enqueue:
-    """Queue a worker job (start_run, cancel_run, teardown_run) for a run. Tests override this."""
+    """Queue a worker job (start_run, cancel_run, teardown_run) for a run. Tests override this.
+    In GPU demo mode the API runs the job itself (runs/demo.py), so a demo needs no worker."""
+    demo = getattr(request.app.state, "demo", None)
+    if demo is not None:
+        return demo.enqueue
 
     async def enqueue(function: str, run_id: str) -> None:
         pool = getattr(request.app.state, "arq_pool", None)
@@ -59,7 +63,7 @@ def get_visible_run(db, user: User, run_id: str) -> Run:
 
 @router.post("", status_code=201, response_model=RunDetail)
 async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: Settings, enqueue: EnqueueDep):
-    if not settings.get("vast.api_key"):
+    if not settings.get("vast.api_key") and not config.DEMO_GPU:
         raise HTTPException(400, describe("vast_not_connected").message)
     dataset = db.get(Dataset, body.dataset_id)
     if dataset is None or dataset.user_id != user.id:
@@ -96,13 +100,14 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
 class RunLimits(BaseModel):
     run_max_spend_usd: float  # the team's "most one training may spend"
     remaining_budget_usd: float  # this person's monthly budget left, other active runs' caps held back
+    demo_gpu: bool  # GPU demo mode: no real GPU is rented and nothing is charged
 
 
 @router.get("/limits", response_model=RunLimits)
 def run_limits(user: CurrentUser, db: DbSession, settings: Settings) -> RunLimits:
     """The limits a new training must fit, for everyone signed in (GET /api/settings is admin-only)."""
     return RunLimits(run_max_spend_usd=float(settings.get("defaults.run_max_spend_usd")),
-                     remaining_budget_usd=available_budget_usd(db, user))
+                     remaining_budget_usd=available_budget_usd(db, user), demo_gpu=config.DEMO_GPU)
 
 
 @router.get("", response_model=list[RunSummary])
