@@ -1,8 +1,10 @@
 // Pure edits on a project graph. Each returns a new graph and never changes the one passed in.
-import type { Fix, Graph, GraphEdge, GraphNode, NodeField, NodeType, NodeTypeId } from "@/lib/workflow-types";
+import type { Fix, Graph, GraphEdge, GraphNode, NodeField, NodeType, NodeTypeId, Position } from "@/lib/workflow-types";
 
-/** How far apart steps sit on the canvas. */
-export const STEP_GAP_X = 280;
+/** How far apart steps sit on the canvas: a tile plus its label and the line to the next one. */
+export const STEP_GAP_X = 220;
+/** How far apart steps of the same kind sit when "Tidy up" stacks them (two ways of saving, for example). */
+export const STEP_GAP_Y = 170;
 const DEFAULT_Y = 120;
 
 const edgeId = (source: string, target: string) => `e${source}-${target}`;
@@ -86,6 +88,22 @@ export function insertStep(graph: Graph, type: NodeTypeId, nodeTypes: NodeType[]
     return { graph: { nodes: [...graph.nodes, node], edges }, id };
   }
 
+  return placeAfter(graph, before, type, nodeTypes);
+}
+
+/**
+ * Adds a step of `type` right after step `afterId` (the "+" on that step), connected to it. Whatever `afterId` led to
+ * now follows the new step, and moves right to make room. With no `afterId` it goes where it belongs (`insertStep`).
+ */
+export function insertAfter(graph: Graph, type: NodeTypeId, nodeTypes: NodeType[], afterId: string | null): { graph: Graph; id: string } {
+  const before = afterId ? graph.nodes.find((n) => n.id === afterId) : undefined;
+  return before ? placeAfter(graph, before, type, nodeTypes) : insertStep(graph, type, nodeTypes);
+}
+
+function placeAfter(graph: Graph, before: GraphNode, type: NodeTypeId, nodeTypes: NodeType[]): { graph: Graph; id: string } {
+  const nt = nodeTypes.find((n) => n.type === type);
+  const id = nextNodeId(graph);
+  const config = nt ? defaultConfig(nt) : {};
   const outgoing = graph.edges.filter((e) => e.source === before.id);
   const downstream = new Set<string>();
   const walk = (nid: string) => {
@@ -138,4 +156,36 @@ export function applyFix(graph: Graph, nodeId: string | null, fix: Fix, nodeType
   if (fix.set_config && nodeId && g.nodes.some((n) => n.id === nodeId)) g = setConfig(g, nodeId, fix.set_config);
   if (fix.add_node) g = insertStep(g, fix.add_node, nodeTypes).graph;
   return g;
+}
+
+/**
+ * "Tidy up": the steps in one row, left to right in their usual order (training data first, saving last). Steps of
+ * the same kind (two ways of saving) share a column, one under the other.
+ */
+export function tidyUp(graph: Graph, nodeTypes: NodeType[]): Graph {
+  const orderOf = (t: NodeTypeId) => nodeTypes.find((n) => n.type === t)?.order ?? Number.MAX_SAFE_INTEGER;
+  const columns = [...new Set(graph.nodes.map((n) => orderOf(n.type)))].sort((a, b) => a - b);
+  const byPlace = (a: GraphNode, b: GraphNode) => a.position.y - b.position.y || a.position.x - b.position.x;
+  const placed: Record<string, Position> = {};
+  columns.forEach((order, col) => {
+    graph.nodes.filter((n) => orderOf(n.type) === order).sort(byPlace)
+      .forEach((n, row) => { placed[n.id] = { x: col * STEP_GAP_X, y: DEFAULT_Y + row * STEP_GAP_Y }; });
+  });
+  return movedTo(graph, placed);
+}
+
+/** What a proposed graph changes: steps it adds, steps whose settings it changes, and steps it takes away. */
+export type GraphDiff = { added: string[]; changed: string[]; removed: string[] };
+
+export function diffGraphs(before: Graph, after: Graph): GraphDiff {
+  const old = new Map(before.nodes.map((n) => [n.id, n]));
+  const now = new Set(after.nodes.map((n) => n.id));
+  const added: string[] = [];
+  const changed: string[] = [];
+  for (const n of after.nodes) {
+    const was = old.get(n.id);
+    if (!was || was.type !== n.type) added.push(n.id);
+    else if (JSON.stringify(was.config) !== JSON.stringify(n.config)) changed.push(n.id);
+  }
+  return { added, changed, removed: before.nodes.filter((n) => !now.has(n.id)).map((n) => n.id) };
 }

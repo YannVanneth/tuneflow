@@ -30,7 +30,7 @@ function Harness({ initial, check, onChange }: { initial: Graph; check: CheckRes
   const [graph, setGraph] = useState(initial);
   return (
     <div style={{ width: 1200, height: 700 }}>
-      <WorkflowEditor graph={graph} nodeTypes={NODE_TYPES} check={check}
+      <WorkflowEditor graph={graph} nodeTypes={NODE_TYPES} check={check} projectId="wf_9c1e"
         onChange={(g) => { onChange(g); setGraph(g); }} />
     </div>
   );
@@ -48,6 +48,9 @@ async function setup(check: CheckResult | null = CHECK_OK, graph: Graph = WORKFL
 
 const step = (label: string) => screen.getByRole("button", { name: label });
 const inspector = () => screen.getByRole("region", { name: /Step settings/ });
+/** Opens a step's details, the way a double-click does on the canvas. */
+const openStep = (label: string) => fireEvent.doubleClick(step(label));
+const closeStep = () => fireEvent.click(within(inspector()).getAllByRole("button", { name: "Close" })[0]);
 const nodeOf = (g: Graph, type: NodeTypeId) => g.nodes.find((n) => n.type === type)!;
 
 describe("canvas editor", () => {
@@ -63,7 +66,7 @@ describe("canvas editor", () => {
 
   it("inspector shows simple fields and hides advanced until opened", async () => {
     await setup();
-    fireEvent.click(step("Teach"));
+    openStep("Teach");
     const panel = inspector();
     expect(within(panel).getByText("What to learn")).toBeInTheDocument();
     expect(within(panel).getByRole("slider", { name: "How carefully" })).toBeInTheDocument();
@@ -79,18 +82,18 @@ describe("canvas editor", () => {
       nodes: WORKFLOW.graph.nodes.map((n) => (n.type === "compute" ? { ...n, config: { speed: "cheapest", max_spend_usd: 5 } } : n)),
     };
     const { last } = await setup(CHECK_OK, graph);
-    fireEvent.click(step("Budget & computer"));
+    openStep("Budget & computer");
     const panel = inspector();
     expect(within(panel).getByLabelText("Most this training may spend")).toHaveValue("5");
     fireEvent.click(within(panel).getByRole("button", { name: "Auto: Most this training may spend" }));
     expect(nodeOf(last(), "compute").config.max_spend_usd).toBeNull();
-    expect(within(panel).getByText(/Auto chose:/)).toBeInTheDocument();
+    expect(within(panel).getByRole("region", { name: "What Auto chose" })).toBeInTheDocument();
     expect(within(panel).getByText(/Using an RTX 4090 at \$0\.35 an hour/)).toBeInTheDocument();
   });
 
   it("the brain's Auto card stores Auto and a model card stores its id", async () => {
     const { last } = await setup();
-    fireEvent.click(step("Choose a brain"));
+    openStep("Choose a brain");
     const panel = inspector();
     fireEvent.click(await within(panel).findByRole("radio", { name: /Smart/ }));
     expect(nodeOf(last(), "brain").config.model_id).toBe("qwen-2.5-14b");
@@ -104,6 +107,7 @@ describe("canvas editor", () => {
       nodes: WORKFLOW.graph.nodes.map((n) => (n.type === "brain" ? { ...n, config: { model_id: "qwen-2.5-14b", extra: 1 } } : n)),
     };
     const { last } = await setup(CHECK_PROBLEMS, graph);
+    fireEvent.click(screen.getByRole("button", { name: "3 things to fix" }));
     fireEvent.click(screen.getByRole("button", { name: "Fix it for me: Use a smaller brain" }));
     expect(nodeOf(last(), "brain").config).toEqual({ model_id: "llama-3.2-3b", extra: 1 });
   });
@@ -115,6 +119,7 @@ describe("canvas editor", () => {
       edges: [{ id: "en1-n2", source: "n1", target: "n2" }, { id: "en2-n4", source: "n2", target: "n4" }],
     };
     const { last } = await setup(CHECK_PROBLEMS, noTeach);
+    fireEvent.click(screen.getByRole("button", { name: "3 things to fix" }));
     fireEvent.click(screen.getByRole("button", { name: "Fix it for me: Add it for me" }));
     const g = last();
     const teach = nodeOf(g, "teach");
@@ -132,6 +137,7 @@ describe("canvas editor", () => {
     expect(within(palette).getByRole("button", { name: /Teach/ })).toBeDisabled();
     expect(within(palette).getByText("Quality")).toBeInTheDocument();
     fireEvent.click(within(palette).getByRole("button", { name: /Check quality/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a step" })).toBeNull());
     const g = last();
     const added = nodeOf(g, "check");
     expect(g.nodes).toHaveLength(5);
@@ -143,17 +149,19 @@ describe("canvas editor", () => {
   it("editing works without a check result", async () => {
     const { last } = await setup(null);
     expect(screen.getByText("Working out the details…")).toBeInTheDocument();
-    fireEvent.click(step("Teach"));
+    openStep("Teach");
     fireEvent.click(within(inspector()).getByRole("radio", { name: /Prefer better answers/ }));
     expect(nodeOf(last(), "teach").config.style).toBe("preference");
-    fireEvent.click(step("Budget & computer"));
+    closeStep();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Step settings/ })).toBeNull());
+    openStep("Budget & computer");
     fireEvent.click(within(inspector()).getByRole("radio", { name: /Fastest/ }));
     expect(nodeOf(last(), "compute").config.speed).toBe("fastest");
   });
 
-  it("a step can be removed from its menu, with its lines", async () => {
+  it("a step can be removed from its details, with its lines", async () => {
     const { last } = await setup();
-    fireEvent.click(step("Check quality"));
+    openStep("Check quality");
     fireEvent.click(within(inspector()).getByRole("button", { name: "Remove this step" }));
     const g = last();
     expect(g.nodes.some((n) => n.type === "check")).toBe(false);
@@ -163,20 +171,22 @@ describe("canvas editor", () => {
 
   it("the training file picker lists files and links to making one", async () => {
     const { last } = await setup();
-    fireEvent.click(step("Your training data"));
+    openStep("Your training data");
     const panel = inspector();
     expect(await within(panel).findByRole("radio", { name: /support-handbook\.jsonl/ })).toBeChecked();
     fireEvent.click(within(panel).getByRole("radio", { name: /shop-faq\.jsonl/ }));
     expect(nodeOf(last(), "data").config.dataset_id).toBe("ds_2");
-    expect(within(panel).getByRole("link", { name: /Make one from my documents/ })).toHaveAttribute("href", "/data/new");
-    expect(within(panel).getByText(/Upload a file/)).toBeInTheDocument();
+    // Making examples from documents is the main way, and it comes back to this project.
+    expect(within(panel).getByRole("link", { name: /Make examples from my documents \(PDF, Word, Excel…\)/ }))
+      .toHaveAttribute("href", "/data/new?project=wf_9c1e");
+    expect(within(panel).getByText("Upload ready-made examples (.jsonl)")).toBeInTheDocument();
   });
 
   it("read-only shows the steps but no editing", async () => {
     render(<WorkflowEditor graph={WORKFLOW.graph} nodeTypes={NODE_TYPES} check={CHECK_OK} onChange={vi.fn()} readOnly />);
     await settle();
     expect(screen.queryByRole("button", { name: "Add a step" })).toBeNull();
-    fireEvent.click(step("Teach"));
+    openStep("Teach");
     expect(within(inspector()).getByRole("radio", { name: /Learn facts/ })).toBeDisabled();
   });
 
@@ -203,10 +213,12 @@ describe("plain words", () => {
     };
     await setup(CHECK_OK, all);
     for (const nt of NODE_TYPES) {
-      fireEvent.click(step(nt.label));
+      openStep(nt.label);
       const panel = inspector();
       await waitFor(() => expect(panel.textContent).not.toMatch(/Loading/));
       expect(panel.textContent, nt.type).not.toMatch(JARGON);
+      closeStep();
+      await waitFor(() => expect(screen.queryByRole("region", { name: /Step settings/ })).toBeNull());
     }
     expect(document.body.textContent).not.toMatch(JARGON);
   });
