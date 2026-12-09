@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from tuneflow_api.auth import CurrentUser, DbSession
+from tuneflow_api.estimator import count_tokens
 from tuneflow_api.models import Dataset
 from tuneflow_api.runs.schemas import DatasetOut
 
@@ -49,7 +50,7 @@ def _text(obj: dict[str, Any], key: str, *, required: bool = True) -> str:
     return value
 
 
-def _chat(obj: dict[str, Any]) -> int:
+def _chat(obj: dict[str, Any]) -> float:
     if "messages" in obj:
         key, role_key, content_key, roles = "messages", "role", "content", None
     else:
@@ -57,7 +58,7 @@ def _chat(obj: dict[str, Any]) -> int:
     turns = obj[key]
     if not isinstance(turns, list) or not turns:
         raise BadRow(f'"{key}" must be a list of messages')
-    chars, has_reply = 0, False
+    tokens, has_reply = 0.0, False
     for i, turn in enumerate(turns, start=1):
         if not isinstance(turn, dict):
             raise BadRow(f"message {i} is not an object")
@@ -70,23 +71,23 @@ def _chat(obj: dict[str, Any]) -> int:
         content = turn.get(content_key)
         if not isinstance(content, str):
             raise BadRow(f'message {i} "{content_key}" must be text')
-        chars += len(content)
+        tokens += count_tokens(content)
         has_reply = has_reply or (role == "assistant" and bool(content.strip()))
     if not has_reply:
         raise BadRow("the conversation has no assistant reply")
-    return chars
+    return tokens
 
 
-def _instruction(obj: dict[str, Any]) -> int:
-    return sum(len(_text(obj, k, required=k != "input")) for k in ("instruction", "input", "output"))
+def _instruction(obj: dict[str, Any]) -> float:
+    return sum(count_tokens(_text(obj, k, required=k != "input")) for k in ("instruction", "input", "output"))
 
 
-def _preference(obj: dict[str, Any]) -> int:
-    return sum(len(_text(obj, k)) for k in ("prompt", "chosen", "rejected"))
+def _preference(obj: dict[str, Any]) -> float:
+    return sum(count_tokens(_text(obj, k)) for k in ("prompt", "chosen", "rejected"))
 
 
-def _plain(obj: dict[str, Any]) -> int:
-    return len(_text(obj, "text"))
+def _plain(obj: dict[str, Any]) -> float:
+    return count_tokens(_text(obj, "text"))
 
 
 CHECKERS = {"chat": _chat, "instruction": _instruction, "preference": _preference, "text": _plain}
@@ -105,9 +106,9 @@ def detect_format(obj: dict[str, Any]) -> str | None:
 
 
 def check_lines(path: Path) -> tuple[str, int, int]:
-    """(format, examples, characters of text). Raises BadRow with the 1-based line number in front."""
+    """(format, examples, rough tokens of text: estimator.count_tokens). Raises BadRow with the 1-based line number in front."""
     fmt: str | None = None
-    n, chars = 0, 0
+    n, tokens = 0, 0.0
     with path.open("r", encoding="utf-8-sig", errors="strict") as fh:
         lineno = 0
         while True:
@@ -131,7 +132,7 @@ def check_lines(path: Path) -> tuple[str, int, int]:
                 if fmt is None:
                     raise BadRow(f"Line {lineno} is not in a format we know. {FORMAT_HELP}")
             try:
-                chars += CHECKERS[fmt](obj)
+                tokens += CHECKERS[fmt](obj)
             except BadRow as exc:
                 raise BadRow(
                     f"Line {lineno} has a problem: {exc}. Every line must look like the first one ({fmt} format)."
@@ -139,7 +140,7 @@ def check_lines(path: Path) -> tuple[str, int, int]:
             n += 1
     if fmt is None or n == 0:
         raise BadRow("The file is empty. Upload a file with at least one example, one per line.")
-    return fmt, n, chars
+    return fmt, n, max(1, round(tokens))
 
 
 MULTIPART_SLACK = 64 * 1024  # the multipart wrapping around the file is small
@@ -150,7 +151,7 @@ class TooBig(Exception):
     pass
 
 
-def _save_and_check(src: BinaryIO, tmp: Path, final: Path) -> tuple[str, int, int]:
+def _save_and_check(src: BinaryIO, tmp: Path, final: Path) -> tuple[str, int, int]:  # (format, examples, tokens)
     """Copy the upload to disk with a running size limit, check every line, then move it into place.
     Blocking work (up to 200 MB of disk and JSON): the route runs it in a worker thread."""
     size = 0
@@ -160,9 +161,9 @@ def _save_and_check(src: BinaryIO, tmp: Path, final: Path) -> tuple[str, int, in
             if size > MAX_BYTES:
                 raise TooBig
             out.write(chunk)
-    fmt, n_examples, chars = check_lines(tmp)
+    fmt, n_examples, n_tokens = check_lines(tmp)
     os.replace(tmp, final)
-    return fmt, n_examples, chars
+    return fmt, n_examples, n_tokens
 
 
 def install_upload_limit(app: FastAPI) -> None:
@@ -186,7 +187,7 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
     final = folder / f"{ds_id}.jsonl"
     tmp = folder / f".{ds_id}.upload"
     try:
-        fmt, n_examples, chars = await run_in_threadpool(_save_and_check, file.file, tmp, final)
+        fmt, n_examples, n_tokens = await run_in_threadpool(_save_and_check, file.file, tmp, final)
     except TooBig:
         raise HTTPException(413, TOO_BIG) from None
     except BadRow as exc:
@@ -196,7 +197,7 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
 
     name = Path(file.filename or "data.jsonl").name[:255] or "data.jsonl"
     ds = Dataset(id=ds_id, user_id=user.id, filename=name, path=str(final), format=fmt,
-                 n_examples=n_examples, n_tokens=max(1, chars // 4))
+                 n_examples=n_examples, n_tokens=n_tokens)
     db.add(ds)
     db.commit()
     return DatasetOut(id=ds.id, filename=ds.filename, format=fmt, n_examples=n_examples, n_tokens=ds.n_tokens)

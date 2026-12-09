@@ -542,3 +542,123 @@ def test_upload_declared_too_big_is_refused_before_reading_it(client, monkeypatc
     r = client.post("/api/datasets", content=b"x" * 50,
                     headers={"content-type": "multipart/form-data; boundary=zz"})
     assert r.status_code == 413 and r.json()["detail"] == TOO_BIG
+
+
+# --- #4 the estimate covers the whole run, and counts Khmer text fairly ----------------------------
+
+
+def test_khmer_text_counts_more_than_english_of_the_same_length():
+    from tuneflow_api.estimator import count_tokens
+
+    english = "Hello, how can I help you today? " * 30
+    khmer = ("សួស្តី តើខ្ញុំអាចជួយអ្វីបាន? " * 40)[: len(english)]
+    assert len(khmer) == len(english)
+    assert count_tokens(khmer) > 2 * count_tokens(english)
+    assert count_tokens("abcd") == pytest.approx(1.0)
+    # Mixed text is counted per kind of character.
+    assert count_tokens("abcd" + "កខគ") == pytest.approx(1.0 + 3 / 1.5)
+
+
+def test_uploaded_khmer_file_counts_more_than_english(client):
+    setup_admin(client)
+    en_q, en_a = "Hello there, my friend!", "Good morning to you, too."
+    km_q = ("សួស្តីមិត្តភក្តិខ្ញុំ" * 3)[: len(en_q)]
+    km_a = ("អរុណសួស្តីដល់អ្នកដែរ" * 3)[: len(en_a)]
+    english = upload(client, chat_line(en_q, en_a) + "\n").json()
+    khmer = upload(client, chat_line(km_q, km_a) + "\n").json()
+    assert khmer["n_tokens"] > english["n_tokens"]
+
+
+def _estimate(db_session, model_id, n_examples=200, n_tokens=100_000, offers=None):
+    from tests.fakes.vast import make_offer
+    from tests.helpers_runs import make_user
+    from tuneflow_api.estimator.catalog import get_model
+    from tuneflow_api.estimator.estimate import estimate_run
+    from tuneflow_api.models import Dataset
+
+    user = make_user(db_session, budget=100.0)
+    ds = Dataset(id="ds_e", user_id=user.id, filename="f.jsonl", path="/x", format="chat",
+                 n_examples=n_examples, n_tokens=n_tokens)
+    db_session.add(ds)
+    db_session.commit()
+    offers = offers or [make_offer(1, "A100 SXM4", 80, 1.0, inet_down_mbps=800)]
+    return estimate_run(db_session, user, ds, get_model(model_id), "quick", offers, run_cap_usd=50.0)
+
+
+def test_big_model_estimate_includes_saving_time(db):
+    from tests.fakes.vast import make_offer
+    from tuneflow_api.estimator import UPLOAD_GB_PER_HOUR, result_gb, run_phases
+    from tuneflow_api.estimator.catalog import get_model
+
+    big = get_model("qwen-2.5-14b")
+    phases = run_phases(make_offer(1, "A100 SXM4", 80, 1.0), big, n_tokens=100_000, epochs=1.0)
+    assert result_gb(big) > 30  # merged copy + GGUF file + adapter
+    assert phases.save_hours >= result_gb(big) / UPLOAD_GB_PER_HOUR
+    assert phases.boot_hours >= 10 / 60  # pulling the runner image alone
+    assert phases.total_hours == pytest.approx(phases.boot_hours + phases.train_hours + phases.check_hours
+                                               + phases.export_hours + phases.save_hours)
+    est = _estimate(db, "qwen-2.5-14b")
+    assert est.hours == pytest.approx(phases.total_hours, abs=0.01)
+    assert est.hours > 1.0  # far more than the old "training + 15 minutes"
+    saving = [s for s in est.explanations if s.startswith("Saving")]
+    assert saving and "GB" in saving[0]
+
+
+def test_usd_high_has_a_real_margin(db):
+    est = _estimate(db, "llama-3.2-3b")
+    assert est.usd_high >= est.usd * 1.3
+
+
+# --- #5 Vast's internet charges are part of the price ----------------------------------------------
+
+
+def test_vast_client_reads_internet_prices():
+    import asyncio
+
+    import httpx
+    import respx
+
+    from tuneflow_api.providers.vast.client import VastHttpClient
+    from tuneflow_api.providers.vast.types import OfferQuery
+
+    raw = {"id": 7, "gpu_name": "RTX 4090", "num_gpus": 1, "gpu_ram": 24564, "dph_total": 0.4,
+           "reliability": 0.99, "inet_down": 800, "cuda_max_good": 12.4, "disk_space": 120, "dlperf": 70,
+           "inet_up_cost": 0.02, "inet_down_cost": 0.005}
+    with respx.mock:
+        respx.post("https://console.vast.ai/api/v0/bundles/").mock(
+            return_value=httpx.Response(200, json={"offers": [raw, {**raw, "id": 8, "inet_up_cost": None}]}))
+        offers = asyncio.run(VastHttpClient("k").search_offers(OfferQuery(min_gpu_ram_gb=16, max_dph_usd=2)))
+    assert offers[0].inet_up_cost_per_gb == pytest.approx(0.02)
+    assert offers[0].inet_down_cost_per_gb == pytest.approx(0.005)
+    assert offers[1].inet_up_cost_per_gb == 0.0
+
+
+def test_internet_charges_raise_the_estimate_and_change_the_pick(db):
+    from tests.fakes.vast import make_offer
+    from tuneflow_api.estimator import rank_offers, transfer_usd
+    from tuneflow_api.estimator.catalog import get_model
+
+    mid = get_model("qwen-2.5-7b")
+    free_net = make_offer(1, "RTX 4090", 24, 0.40)
+    pricey_net = make_offer(2, "RTX 4090", 24, 0.39, inet_up_cost_per_gb=0.10, inet_down_cost_per_gb=0.05)
+    assert transfer_usd(free_net, mid) == 0
+    assert transfer_usd(pricey_net, mid) > 1.0
+    assert [o.id for o in rank_offers([pricey_net, free_net], mid, 100_000, "quick")] == [1, 2]
+    est = _estimate(db, "qwen-2.5-7b", offers=[pricey_net])
+    assert est.usd == pytest.approx(est.dph_usd * est.hours + transfer_usd(pricey_net, mid), abs=0.02)
+    assert any("internet" in s for s in est.explanations)
+
+
+def test_internet_charges_count_as_spent_once_the_machine_is_rented(lc):
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import make_run
+    from tuneflow_api.estimator import transfer_usd
+    from tuneflow_api.estimator.catalog import get_model
+
+    db, user, ds = lc
+    make_run(db, user, ds, hf_repo="team/bot")
+    offer = make_offer(1, dph_usd=0.3, inet_up_cost_per_gb=0.02, inet_down_cost_per_gb=0.01)
+    run = _start(db, FakeVast(offers=[offer]))
+    assert run.status == "booting"
+    assert run.spent_usd == pytest.approx(transfer_usd(offer, get_model("llama-3.2-3b")), abs=0.01)
+    assert run.spent_usd > 0

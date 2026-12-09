@@ -9,7 +9,8 @@ Cost safety (CLAUDE.md hard rule 6):
   spend cap, machine gone, finished run still holding a machine) and by the orphan sweep (any
   `tuneflow-<install id>-*` machine no active run owns, plus retries of destroys that failed);
 - a run never starts above its own cap, the team's per-run limit or the person's monthly budget left;
-- while a run is going, spent_usd = dph x hours rented, refreshed every watchdog tick (once a minute).
+- while a run is going, spent_usd = internet charges (counted in full once the machine is rented) + dph x hours
+  rented, refreshed every watchdog tick (once a minute).
 
 The functions here take a SQLAlchemy session and a VastClient, so tests drive them with FakeVast.
 """
@@ -25,7 +26,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from tuneflow_api.core.instance_key import install_id as install_id_for
-from tuneflow_api.estimator import rank_offers, training_plan
+from tuneflow_api.estimator import rank_offers, training_plan, transfer_usd
 from tuneflow_api.estimator.catalog import get_model
 from tuneflow_api.estimator.estimate import (
     NoOfferFits,
@@ -34,7 +35,7 @@ from tuneflow_api.estimator.estimate import (
     offer_query,
     offer_usd_high,
 )
-from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunEvent, User
+from tuneflow_api.models import Artifact, Dataset, Instance, Run, RunCharge, RunEvent, User
 from tuneflow_api.providers.vast.types import Offer, VastClient, VastError
 from tuneflow_api.runs.budget import available_budget_usd, reserved_usd  # noqa: F401 (re-exported)
 from tuneflow_api.runs.jobspec_compiler import CALLBACK_TOKEN_ENV, HF_TOKEN_ENV, compile_jobspec
@@ -114,13 +115,19 @@ def limit_problem(db: Session, run: Run, user: User, team_cap_usd: float) -> str
     return None
 
 
-def spend_at(run: Run, at: datetime) -> float:
-    """dph x hours rented, never shown above cap + one minute of price."""
+def fixed_usd(db: Session, run_id: str) -> float:
+    """One-off charges counted from the moment the machine is rented (internet use)."""
+    charge = db.get(RunCharge, run_id)
+    return charge.transfer_usd if charge is not None else 0.0
+
+
+def spend_at(run: Run, at: datetime, fixed: float = 0.0) -> float:
+    """fixed charges + dph x hours rented, never shown above cap + one minute of price."""
     started = aware(run.started_at)
     if started is None or not run.dph_usd:
         return run.spent_usd or 0.0
     hours = max(0.0, (at - started).total_seconds() / 3600.0)
-    return round(min(run.dph_usd * hours, run.cost_cap_usd + run.dph_usd / 60.0), 6)
+    return round(min(fixed + run.dph_usd * hours, run.cost_cap_usd + run.dph_usd / 60.0), 6)
 
 
 def gpu_still_rented(db: Session) -> bool:
@@ -136,7 +143,7 @@ def finalize(db: Session, run: Run, status: str, code: str | None = None, detail
     """Move an active run to a final status. False (and no change) when it already ended, so a late
     callback or a second worker can never reopen or overwrite a finished run."""
     at = at or _now()
-    values: dict = {"status": status, "finished_at": at, "spent_usd": spend_at(run, at)}
+    values: dict = {"status": status, "finished_at": at, "spent_usd": spend_at(run, at, fixed_usd(db, run.id))}
     if status == "ready":
         values["progress"] = 1.0
         values["eta_seconds"] = 0
@@ -373,6 +380,11 @@ async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, 
                     dph_usd=dph, created_at=now))
     run.gpu_name, run.dph_usd = offer.gpu_name, dph
     run.started_at, run.last_heartbeat_at = now, now
+    model = get_model(run.model_id)
+    transfer = round(transfer_usd(offer, model), 6) if model is not None else 0.0
+    if transfer > 0:  # billed by Vast as the machine downloads and uploads: count it from the start
+        db.merge(RunCharge(run_id=run.id, transfer_usd=transfer))
+        run.spent_usd = transfer
     db.commit()
     moved = db.execute(
         update(Run).where(Run.id == run.id, Run.status == "provisioning").values(status="booting")
@@ -431,7 +443,7 @@ async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: dateti
         await teardown(db, vast, run.id)
         return
 
-    spent = spend_at(run, now)
+    spent = spend_at(run, now, fixed_usd(db, run.id))
     if spent >= run.cost_cap_usd:
         finalize(db, run, "failed", "over_run_cap", f"spent ${spent:.2f} of ${run.cost_cap_usd:.2f}", at=now)
         await teardown(db, vast, run.id)

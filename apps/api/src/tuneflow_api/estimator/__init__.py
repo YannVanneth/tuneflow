@@ -4,15 +4,36 @@ Rough rules, good enough to pick a GPU and show a price before anything is spent
 - GPU memory = parameters x bytes per parameter for the training method, plus room for the
   working memory of the sequence length, with a 1.2x safety margin (never below the model card's minimum).
 - Speed = a table of training speeds by GPU name, falling back to Vast's `dlperf` score.
-- Time = text to learn (tokens x passes) / speed, plus 15 minutes to start the machine and download.
+- Text size = tokens counted by kind of character: Latin text ~4 characters per token, Khmer and other
+  scripts ~1.5 (a chars/4 count undercounted Khmer 2-4x).
+- Time = every phase the machine is rented for (run_phases): pulling the runner image, downloading and
+  loading the model, training (text x passes / speed), checking, merging + GGUF, and uploading the results.
+- Money = price per hour x hours, plus Vast's per-GB internet charges for the downloads and uploads.
 """
 
+import re
 from dataclasses import dataclass
 
 from tuneflow_api.providers.vast.types import Offer
 from tuneflow_api.runs.schemas import Effort, ModelCard
 
-OVERHEAD_HOURS = 0.25  # booting the machine, pulling the image, downloading the model
+# --- time on the rented machine, by phase ---
+IMAGE_PULL_HOURS = 10 / 60  # pulling the runner image onto a fresh machine
+RUNNER_IMAGE_GB = 8.0  # its size, for the internet charge
+MODEL_LOAD_MINUTES = (3.0, 0.3)  # loading the model: fixed + per billion parameters
+DOWNLOAD_EFFICIENCY = 0.5  # real downloads reach about half of a machine's advertised speed
+MIN_DOWNLOAD_MBPS = 100.0
+EVAL_SPLIT = 0.05  # share of the examples held out for checking (JobSpec data.eval_split)
+EVAL_SPEED_FACTOR = 3.0  # scoring runs ~3x faster than training on the same text
+COMPARE_QUESTIONS = 10  # before/after answers, planned for even when the run has none
+COMPARE_ANSWER_TOKENS = 256
+GENERATE_TOKENS_PER_S_7B = 30.0  # writing answers, one at a time, 7B model
+MERGE_GGUF_MINUTES = (3.0, 1.2)  # merge + GGUF conversion: fixed + per billion parameters
+UPLOAD_GB_PER_HOUR = 0.05 * 3600  # an assumed 50 MB/s to the saving destination
+# Sizes of what is downloaded and saved, in GB per billion parameters.
+MODEL_GB_PER_B = 2.0  # 16-bit weights: the base model download and the merged copy
+GGUF_GB_PER_B = 1.07  # the largest offered quantisation (q8_0), to stay on the safe side
+ADAPTER_GB = 0.3
 VRAM_MARGIN = 1.2
 # Bytes of GPU memory per model parameter while training. QLoRA: 4-bit weights (~0.55 B with
 # quantisation constants) plus adapters, their gradients and optimizer state.
@@ -99,9 +120,78 @@ def gpu_tokens_per_second(offer: Offer, model: ModelCard) -> float:
     return max(base, 1.0) * 7.0 / max(model.size_b, 0.5)
 
 
+_NON_LATIN = re.compile(r"[^\u0000-\u024f]")
+LATIN_CHARS_PER_TOKEN = 4.0
+OTHER_CHARS_PER_TOKEN = 1.5
+
+
+def count_tokens(text: str) -> float:
+    """Rough tokens in this text: Latin characters (ASCII, accents, punctuation, digits) at ~4 per token,
+    every other script (Khmer, Thai, Chinese, ...) at ~1.5. Mixed text is summed per kind of character."""
+    other = len(_NON_LATIN.findall(text))
+    return (len(text) - other) / LATIN_CHARS_PER_TOKEN + other / OTHER_CHARS_PER_TOKEN
+
+
+def model_download_gb(model: ModelCard) -> float:
+    return model.size_b * MODEL_GB_PER_B
+
+
+def result_gb(model: ModelCard) -> float:
+    """What is uploaded at the end: the merged model, the GGUF file and the adapter."""
+    return model.size_b * (MODEL_GB_PER_B + GGUF_GB_PER_B) + ADAPTER_GB
+
+
+def download_gb(model: ModelCard) -> float:
+    """What the machine downloads: the runner image and the base model."""
+    return RUNNER_IMAGE_GB + model_download_gb(model)
+
+
+def transfer_usd(offer: Offer, model: ModelCard) -> float:
+    """Vast's internet charges for this run on this machine (some hosts bill per GB in and out)."""
+    return (download_gb(model) * offer.inet_down_cost_per_gb
+            + result_gb(model) * offer.inet_up_cost_per_gb)
+
+
+@dataclass(frozen=True)
+class RunPhases:
+    """Hours the machine is rented for, by phase."""
+
+    boot_hours: float  # pulling the image, downloading and loading the model
+    train_hours: float
+    check_hours: float  # evaluate + before/after compare
+    export_hours: float  # merge + GGUF
+    save_hours: float  # uploading the results
+
+    @property
+    def total_hours(self) -> float:
+        return self.boot_hours + self.train_hours + self.check_hours + self.export_hours + self.save_hours
+
+
+def run_phases(offer: Offer, model: ModelCard, *, n_tokens: int, epochs: float) -> RunPhases:
+    tps = gpu_tokens_per_second(offer, model)
+    mbps = max(offer.inet_down_mbps * DOWNLOAD_EFFICIENCY, MIN_DOWNLOAD_MBPS)
+    download_h = model_download_gb(model) * 8000 / mbps / 3600
+    load_h = (MODEL_LOAD_MINUTES[0] + MODEL_LOAD_MINUTES[1] * model.size_b) / 60
+    eval_h = n_tokens * EVAL_SPLIT / (tps * EVAL_SPEED_FACTOR) / 3600
+    generate_tps = GENERATE_TOKENS_PER_S_7B * 7.0 / max(model.size_b, 0.5)
+    compare_h = COMPARE_QUESTIONS * 2 * COMPARE_ANSWER_TOKENS / generate_tps / 3600
+    return RunPhases(
+        boot_hours=IMAGE_PULL_HOURS + download_h + load_h,
+        train_hours=n_tokens * epochs / tps / 3600,
+        check_hours=eval_h + compare_h,
+        export_hours=(MERGE_GGUF_MINUTES[0] + MERGE_GGUF_MINUTES[1] * model.size_b) / 60,
+        save_hours=result_gb(model) / UPLOAD_GB_PER_HOUR,
+    )
+
+
 def expected_hours(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
-    """Wall-clock hours rented: training time plus start-up overhead."""
-    return n_tokens * epochs / gpu_tokens_per_second(offer, model) / 3600 + OVERHEAD_HOURS
+    """Wall-clock hours rented, every phase included."""
+    return run_phases(offer, model, n_tokens=n_tokens, epochs=epochs).total_hours
+
+
+def expected_usd(offer: Offer, model: ModelCard, n_tokens: int, epochs: float) -> float:
+    """Expected total: the hourly price for every phase, plus internet charges."""
+    return offer.dph_usd * expected_hours(offer, model, n_tokens, epochs) + transfer_usd(offer, model)
 
 
 def rank_offers(
@@ -117,6 +207,6 @@ def rank_offers(
         epochs = training_plan(model, 0, n_tokens, effort).epochs
 
     def total(o: Offer) -> tuple[float, float]:
-        return (o.dph_usd * expected_hours(o, model, n_tokens, epochs), o.dph_usd)
+        return (expected_usd(o, model, n_tokens, epochs), o.dph_usd)
 
     return sorted((o for o in offers if o.gpu_ram_gb >= need), key=total)

@@ -55,9 +55,9 @@ def test_known_gpu_beats_dlperf_and_dlperf_is_the_fallback():
     assert gpu_tokens_per_second(fast, BIG) < gpu_tokens_per_second(fast, SMALL)
 
 
-def test_hours_include_fifteen_minutes_overhead():
+def test_hours_include_starting_and_saving_even_with_nothing_to_learn():
     o = make_offer(1, "RTX 4090", 24)
-    assert expected_hours(o, MID, 0, 1.0) == pytest.approx(0.25)
+    assert expected_hours(o, MID, 0, 1.0) > 0.5  # image, model download and load, merge, GGUF, upload
     assert expected_hours(o, MID, 1_000_000, 2.0) > expected_hours(o, MID, 1_000_000, 1.0)
 
 
