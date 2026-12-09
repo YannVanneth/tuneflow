@@ -24,11 +24,11 @@
 - **The API never returns a secret value.** Secret fields serialize as `{"is_set": bool}`. A blank secret on save means "keep the current value".
 - **Light mode only.**
   - No `dark:` classes and no theme toggle.
-  - Body `bg-neutral-50 text-neutral-900`; cards and inputs `bg-white`; borders `border-neutral-200`.
-  - Focus `outline-sky-500`; inputs `focus:ring-4 focus:ring-sky-500/15`.
+  - Body `bg-paper text-neutral-900`; cards and inputs `bg-white`; borders `border-neutral-200`.
+  - Focus `outline-brand-500`; inputs `focus:ring-4 focus:ring-brand-500/15`.
   - Status colours: running `sky-500`, review `amber-500`, done `emerald-500`, error `red-500`.
-- **Khmer brand tokens** (see the khmer-ui skill):
-  - `--color-brand-50:#fff1f1; --color-brand-100:#ffe0df; --color-brand-300:#fda4a0; --color-brand-400:#f9716a; --color-brand-500:#ef4b42; --color-brand-600:#d42f26; --color-brand-700:#b3261e; --color-brand-900:#6b1712`.
+- **Brand tokens** (see the khmer-ui skill):
+  - Brand palette: the blueprint theme in `apps/web/app/globals.css` and the khmer-ui skill (blueprint blue `brand-*`, coral `accent-*`, navy-tinted `neutral-*`, `bg-paper` page with a fine grid).
   - Font is Noto Sans Khmer, bundled locally from `public/fonts/` and limited to Khmer Unicode ranges.
   - `html{font-size:15px}`.
   - `html[lang="km"]` puts Khmer first in the font stack with `line-height:1.6`.

@@ -22,7 +22,7 @@ export function LogoGlyph({ className, size }: { className?: string; size?: numb
       {[0, 120, 240].map((r) => (
         <path key={r} d={PETAL} transform={`rotate(${r}) scale(.66)`} fill="#fff" />
       ))}
-      <circle r="5" fill="#b3261e" />
+      <circle r="5" fill="#ff8a6b" />
       {NODES.map(([x, y]) => (
         <circle key={`${x},${y}`} cx={x} cy={y} r="7" fill="#fff" />
       ))}
@@ -35,7 +35,7 @@ export function LogoMark({ size = 32, className }: { size?: number; className?: 
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center bg-gradient-to-br from-brand-500 to-brand-700 shadow-lg shadow-brand-700/30",
+        "grid shrink-0 place-items-center bg-gradient-to-br from-brand-600 to-brand-950 shadow-lg shadow-brand-900/30",
         size >= 24 ? "rounded-lg" : "rounded-[25%]",
         className,
       )}

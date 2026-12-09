@@ -23,14 +23,40 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Khmer", sans-serif;
   --font-khmer: "Noto Sans Khmer", "Khmer OS", "Khmer OS System", sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
-  --color-brand-50: #fff1f1;
-  --color-brand-100: #ffe0df;
-  --color-brand-300: #fda4a0;
-  --color-brand-400: #f9716a;
-  --color-brand-500: #ef4b42;
-  --color-brand-600: #d42f26;
-  --color-brand-700: #b3261e;
-  --color-brand-900: #6b1712;
+  /* Blueprint palette, from the author's portfolio (yannvanneth.dev), adapted to light mode:
+     navy ink on pale blueprint paper, blueprint blue as the brand, coral "redline" as the accent. */
+  --color-brand-50: #eef7ff;
+  --color-brand-100: #d9edff;
+  --color-brand-200: #bce0ff;
+  --color-brand-300: #8fd0ff; /* portfolio --hi */
+  --color-brand-400: #5cb6f3;
+  --color-brand-500: #2f93e0;
+  --color-brand-600: #1b74c2;
+  --color-brand-700: #175d9c;
+  --color-brand-800: #154c7e;
+  --color-brand-900: #0e2545; /* portfolio --paper-raise */
+  --color-brand-950: #0a1d38; /* portfolio --paper */
+  --color-accent-50: #fff4f0;
+  --color-accent-100: #ffe4db;
+  --color-accent-300: #ffb39f;
+  --color-accent-400: #ff8a6b; /* portfolio --redline */
+  --color-accent-500: #f2694a;
+  --color-accent-600: #d4512f;
+  --color-accent-700: #b03f22;
+  /* Neutrals: cool, navy-tinted greys so text and lines read as ink on blueprint paper. */
+  /* Page background: pale blueprint paper (cards stay white on top of it) */
+  --color-paper: #e6effa;
+  --color-neutral-50: #f6f9fd;
+  --color-neutral-100: #ecf2fa;
+  --color-neutral-200: #dbe6f4;
+  --color-neutral-300: #bfd0e6;
+  --color-neutral-400: #9db3d4; /* portfolio --muted */
+  --color-neutral-500: #5b7193;
+  --color-neutral-600: #465c7e;
+  --color-neutral-700: #34496a;
+  --color-neutral-800: #1f3554;
+  --color-neutral-900: #0e2545;
+  --color-neutral-950: #0a1d38;
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
   --animate-slide: slide 1.3s ease-in-out infinite;
   @keyframes shimmer { 50% { opacity: .35; } }
@@ -41,10 +67,27 @@
   html, body { height: 100%; }
   html { font-size: 15px; } /* the base every rem size is measured from: a compact, even scale */
   body {
-    @apply bg-neutral-50 text-neutral-900 antialiased;
+    @apply bg-paper text-neutral-900 antialiased;
+    background-image:
+      linear-gradient(rgb(27 116 194 / .08) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(27 116 194 / .08) 1px, transparent 1px),
+      linear-gradient(rgb(27 116 194 / .04) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(27 116 194 / .04) 1px, transparent 1px);
+    background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+    background-attachment: fixed;
   }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-sky-500; }
-  ::selection { @apply bg-brand-500/30; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-500; }
+  ::selection { @apply bg-brand-300/40; }
+}
+
+/* Faint blueprint grid for welcome / setup / empty screens (not cards: cards stay calm) */
+.blueprint-grid {
+  background-image:
+    linear-gradient(rgb(27 116 194 / .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(27 116 194 / .07) 1px, transparent 1px),
+    linear-gradient(rgb(27 116 194 / .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(27 116 194 / .035) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
 }
 
 /* Hide scrollbars while keeping scrolling functional */
