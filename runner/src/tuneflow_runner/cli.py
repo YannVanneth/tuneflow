@@ -4,16 +4,20 @@
     tuneflow-runner validate --spec <path|https-url>
 
 With --local, events go to stdout as JSONL and no callback is used; otherwise they are
-POSTed to the JobSpec's callback URL. Exit codes: 0 succeeded, 2 bad data or settings,
+POSTed to the JobSpec's callback URL. In --local mode stdout carries nothing else: anything
+libraries print (progress bars, warnings, native code) is sent to stderr. Exit codes: 0 succeeded, 2 bad data or settings,
 3 out of GPU memory, 1 anything else.
 """
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import IO, Annotated
 
 import httpx
 import typer
@@ -89,24 +93,62 @@ def run(
     except SpecError as exc:
         _err(str(exc))
         raise typer.Exit(2) from None
-    try:
-        reporter = make_reporter(job, local=local)
-    except RunnerError as exc:
-        _err(f"{exc.code}: {exc.detail}")
-        raise typer.Exit(2) from None
+    with ExitStack() as stack:
+        events = stack.enter_context(stdout_reserved_for_events()) if local else None
+        try:
+            reporter = make_reporter(job, local=local, stream=events)
+        except RunnerError as exc:
+            _err(f"{exc.code}: {exc.detail}")
+            raise typer.Exit(2) from None
 
-    workdir.mkdir(parents=True, exist_ok=True)
-    ctx = RunContext(spec=job, workdir=workdir, reporter=reporter)
-    previous = _cancel_on_sigterm()
-    heartbeat = Heartbeat(reporter, interval=HEARTBEAT_S).start()
-    try:
-        code = run_pipeline(ctx)
-    finally:
-        heartbeat.stop()
-        _restore_sigterm(previous)
-        if not reporter.close(timeout=FLUSH_TIMEOUT_S):
-            print("tuneflow-runner: some events could not be delivered", file=sys.stderr)
+        workdir.mkdir(parents=True, exist_ok=True)
+        ctx = RunContext(spec=job, workdir=workdir, reporter=reporter)
+        previous = _cancel_on_sigterm()
+        heartbeat = Heartbeat(reporter, interval=HEARTBEAT_S).start()
+        try:
+            code = run_pipeline(ctx)
+        finally:
+            heartbeat.stop()
+            _restore_sigterm(previous)
+            if not reporter.close(timeout=FLUSH_TIMEOUT_S):
+                print("tuneflow-runner: some events could not be delivered", file=sys.stderr)
     raise typer.Exit(code)
+
+
+@contextmanager
+def stdout_reserved_for_events() -> Iterator[IO[str]]:
+    """Yield a stream on the real stdout and send everything else written to stdout to stderr.
+
+    When stdout is file descriptor 1 (a normal process), fd 1 itself is pointed at stderr, so
+    output from native code and subprocesses is diverted too. Otherwise (e.g. a test runner
+    that swapped sys.stdout) only Python's sys.stdout is swapped.
+    """
+    original = sys.stdout
+    original.flush()
+    try:
+        on_fd1 = original.fileno() == 1
+    except (AttributeError, OSError, ValueError):
+        on_fd1 = False
+    if not on_fd1:
+        sys.stdout = sys.stderr
+        try:
+            yield original
+        finally:
+            sys.stdout = original
+        return
+
+    events = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    sys.stderr.flush()
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    try:
+        yield events
+    finally:
+        sys.stdout.flush()
+        events.flush()
+        os.dup2(events.fileno(), 1)
+        events.close()
+        sys.stdout = original
 
 
 def _raise_interrupt(signum, frame):

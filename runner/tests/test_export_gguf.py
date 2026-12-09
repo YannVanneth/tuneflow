@@ -234,3 +234,70 @@ def test_merge_without_engine_is_unknown_error(tmp_path):
     with pytest.raises(RunnerError) as exc:
         merge_mod.merge(ctx)
     assert exc.value.code == "unknown"
+
+
+def test_convert_runs_with_llama_cpp_venv_python_when_present(tmp_path, monkeypatch, llama_dir):
+    """Regression (runner image): llama.cpp pins its own transformers/torch, so the image puts
+    its convert requirements in /opt/llama.cpp/venv; the runner's env must not be used."""
+    venv_python = llama_dir / "venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("")
+    ctx = make_ctx(tmp_path, gguf=["q8_0"])
+    fake = FakeRun()
+    monkeypatch.setattr(export_mod.subprocess, "run", fake)
+
+    export_mod.export_gguf(ctx)
+
+    assert fake.calls[0][:2] == [str(venv_python), str(llama_dir / "convert_hf_to_gguf.py")]
+
+
+def test_convert_failure_names_the_script(tmp_path, monkeypatch, llama_dir):
+    venv_python = llama_dir / "venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("")
+    ctx = make_ctx(tmp_path, gguf=["q8_0"])
+    monkeypatch.setattr(export_mod.subprocess, "run", FakeRun(fail_on="convert_hf_to_gguf"))
+    with pytest.raises(RunnerError) as exc:
+        export_mod.export_gguf(ctx)
+    assert exc.value.detail.startswith("convert_hf_to_gguf.py exited with 1")
+
+
+def test_convert_reads_a_tokenizer_config_its_transformers_understands(
+    tmp_path, monkeypatch, llama_dir
+):
+    """Regression (smoke test): transformers 5 saves extra_special_tokens as a list, which the
+    transformers 4.x that llama.cpp pins rejects. Convert from a patched copy; the merged
+    model itself (which is uploaded) stays as saved."""
+    ctx = make_ctx(tmp_path, gguf=["q8_0"])
+    original = {"tokenizer_class": "GPT2Tokenizer", "extra_special_tokens": ["<a>", "<b>"],
+                "additional_special_tokens": ["<a>", "<c>"]}
+    (ctx.merged_dir / "tokenizer_config.json").write_text(json.dumps(original))
+    (ctx.merged_dir / "model.safetensors").write_bytes(b"weights")
+    seen = {}
+    fake = FakeRun()
+
+    def run(cmd, **kwargs):
+        if "--outfile" in cmd:
+            src = Path(cmd[2])
+            seen["config"] = json.loads((src / "tokenizer_config.json").read_text())
+            seen["weights"] = (src / "model.safetensors").read_bytes()
+            seen["src"] = src
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(export_mod.subprocess, "run", run)
+    export_mod.export_gguf(ctx)
+
+    assert "extra_special_tokens" not in seen["config"]
+    assert seen["config"]["additional_special_tokens"] == ["<a>", "<c>", "<b>"]
+    assert seen["weights"] == b"weights"
+    assert seen["src"] != ctx.merged_dir and not seen["src"].exists()
+    assert json.loads((ctx.merged_dir / "tokenizer_config.json").read_text()) == original
+
+
+def test_convert_uses_merged_dir_directly_when_no_patch_is_needed(tmp_path, monkeypatch, llama_dir):
+    ctx = make_ctx(tmp_path, gguf=["q8_0"])
+    (ctx.merged_dir / "tokenizer_config.json").write_text('{"extra_special_tokens": {}}')
+    fake = FakeRun()
+    monkeypatch.setattr(export_mod.subprocess, "run", fake)
+    export_mod.export_gguf(ctx)
+    assert fake.calls[0][2] == str(ctx.merged_dir)

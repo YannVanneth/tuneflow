@@ -264,11 +264,11 @@ class HttpReporter(BaseReporter):
             return not self._queue and not self._inflight and self.dropped == 0
 
 
-def make_reporter(spec: JobSpec, local: bool) -> BaseReporter:
-    """JSONL on stdout for `--local`, else the callback named in the JobSpec."""
+def make_reporter(spec: JobSpec, local: bool, stream: IO[str] | None = None) -> BaseReporter:
+    """JSONL on `stream` (default stdout) for `--local`, else the JobSpec's callback."""
     redactor = Redactor.from_spec(spec)
     if local:
-        return JsonlReporter(sys.stdout, run_id=spec.run_id, redactor=redactor)
+        return JsonlReporter(stream or sys.stdout, run_id=spec.run_id, redactor=redactor)
     token = os.environ.get(spec.callback.token_env, "")
     if not token:
         raise RunnerError(

@@ -28,7 +28,9 @@ def _groups(ctx: RunContext) -> list[_Group]:
     groups: list[_Group] = []
     if ctx.merged_dir is not None:
         groups.append(_Group("merged", ctx.merged_dir))
-    elif ctx.adapter_dir is not None:
+    # The small adapter is kept even when a merged copy exists: it is what people reload to
+    # keep training or to swap onto the base model. (A full fine-tune has no adapter.)
+    if ctx.adapter_dir is not None and ctx.adapter_dir != ctx.merged_dir:
         kind: ArtifactKind = "merged" if ctx.spec.method.type == "full" else "adapter"
         groups.append(_Group(kind, ctx.adapter_dir))
     for gguf in ctx.gguf_files:
@@ -36,6 +38,8 @@ def _groups(ctx: RunContext) -> list[_Group]:
         groups.append(_Group("gguf", gguf, {"quant": quant}))
     if ctx.modelfile is not None:
         groups.append(_Group("modelfile", ctx.modelfile))
+    if ctx.compare_file is not None:
+        groups.append(_Group("compare", ctx.compare_file))
     return groups
 
 
