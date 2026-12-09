@@ -3,7 +3,7 @@
 // The left sidebar: logo, navigation (Admin only for admins), language switch and the signed-in person with Sign out.
 // 264px wide, folds to a 68px rail with Ctrl+B. On small screens a top bar opens the same menu as a drawer.
 
-import { IconFolders, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMenu2, IconPlayerPlay, IconSettings, IconUsers, IconX } from "@tabler/icons-react";
+import { IconDatabase, IconFolders, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMenu2, IconPlayerPlay, IconSettings, IconUsers, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -20,6 +20,7 @@ type NavItem = { href: string; label: string; icon: React.ReactNode };
 
 const MAIN: NavItem[] = [
   { href: "/", label: "Projects", icon: <IconFolders /> },
+  { href: "/data", label: "Your data", icon: <IconDatabase /> },
   { href: "/runs", label: "Runs", icon: <IconPlayerPlay /> },
 ];
 const ADMIN: NavItem[] = [
