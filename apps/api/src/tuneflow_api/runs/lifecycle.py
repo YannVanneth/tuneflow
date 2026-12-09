@@ -7,7 +7,7 @@ Cost safety (CLAUDE.md hard rule 6):
 - every rented machine is recorded in `instances` right after it is rented, and destroyed when its run
   ends: by start_run's own failure path, by finish_run/cancel_run, by the watchdog (silent machine,
   spend cap, machine gone, finished run still holding a machine) and by the orphan sweep (any
-  `tuneflow-*` machine no active run owns, plus retries of destroys that failed);
+  `tuneflow-<install id>-*` machine no active run owns, plus retries of destroys that failed);
 - a run never starts above its own cap, the team's per-run limit or the person's monthly budget left;
 - while a run is going, spent_usd = dph x hours rented, refreshed every watchdog tick (once a minute).
 
@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from tuneflow_api.core.instance_key import install_id as install_id_for
 from tuneflow_api.estimator import rank_offers, training_plan
 from tuneflow_api.estimator.catalog import get_model
 from tuneflow_api.estimator.estimate import (
@@ -64,8 +65,28 @@ VAST_ERROR_TO_CODE = {
 }
 
 
-def label_for(run_id: str) -> str:
-    return f"{LABEL_PREFIX}{run_id}"
+def label_for(install_id: str, run_id: str) -> str:
+    """"tuneflow-<install id>-<run id>": the install id keeps two installs on one Vast.ai account apart."""
+    return f"{LABEL_PREFIX}{install_id}-{run_id}"
+
+
+def label_is_for_run(label: str, run_id: str) -> bool:
+    """This run's label, from this or the old "tuneflow-<run id>" form. Run ids are 64 random bits, so a
+    label ending in this run's id belongs to it."""
+    return label == f"{LABEL_PREFIX}{run_id}" or (label.startswith(LABEL_PREFIX) and label.endswith(f"-{run_id}"))
+
+
+def run_id_in_label(db: Session, label: str, install_id: str) -> str | None:
+    """The run id of a machine this install rented, or None when the machine is not ours. Labels of the old
+    "tuneflow-<run id>" form (before install ids) count as ours only if that run exists here."""
+    own = f"{LABEL_PREFIX}{install_id}-"
+    if label.startswith(own):
+        return label[len(own):]
+    if label.startswith(LABEL_PREFIX):
+        legacy = label[len(LABEL_PREFIX):]
+        if legacy.startswith("run_") and db.get(Run, legacy) is not None:
+            return legacy
+    return None
 
 
 def _now() -> datetime:
@@ -163,7 +184,7 @@ async def _destroy_by_label(vast: VastClient, run_id: str) -> None:
     """Destroy machines Vast has under this run's label that we never recorded (lost create replies)."""
     try:
         for info in await vast.list_instances():
-            if info.label == label_for(run_id):
+            if label_is_for_run(info.label, run_id):
                 await vast.destroy_instance(info.id)
     except Exception as exc:  # noqa: BLE001 - the orphan sweep is the backstop
         log.warning("cleanup by label for %s failed: %s", run_id, exc)
@@ -286,6 +307,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
     run.jobspec_json = spec_json
     db.commit()
 
+    label = label_for(install_id_for(hmac_key), run.id)
     tried: list[str] = []
     for offer in candidates[:MAX_CREATE_TRIES]:
         db.refresh(run)
@@ -294,7 +316,7 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             return
         try:
             vast_id = await vast.create_instance(offer.id, image=image, env=env, disk_gb=disk,
-                                                 label=label_for(run.id), onstart=ONSTART)
+                                                 label=label, onstart=ONSTART)
         except VastError as exc:
             tried.append(f"offer {offer.id}: {exc.code}")
             if exc.code in ("offer_gone", "unavailable"):
@@ -302,16 +324,16 @@ async def _provision(db: Session, vast: VastClient, run: Run, *, public_url: str
             await fail(db, vast, run, VAST_ERROR_TO_CODE.get(exc.code, "unknown"), exc.detail or exc.code)
             await _destroy_by_label(vast, run.id)
             return
-        await _record_rental(db, vast, run, offer, vast_id)
+        await _record_rental(db, vast, run, offer, vast_id, label)
         return
 
     await fail(db, vast, run, "no_gpu_available", "; ".join(tried))
     await _destroy_by_label(vast, run.id)
 
 
-async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int) -> None:
+async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, vast_id: int, label: str) -> None:
     now = _now()
-    db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label_for(run.id), status="running",
+    db.add(Instance(run_id=run.id, vast_id=vast_id, offer_id=offer.id, label=label, status="running",
                     dph_usd=offer.dph_usd, created_at=now))
     run.gpu_name, run.dph_usd = offer.gpu_name, offer.dph_usd
     run.started_at, run.last_heartbeat_at = now, now
@@ -391,9 +413,10 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
         await teardown(db, vast, run.id)
 
 
-async def orphan_sweep(db: Session, vast: VastClient) -> None:
-    """Every 5 minutes: destroy `tuneflow-*` machines that no active run owns, fail active runs that
-    lost theirs, and retry destroys that failed earlier."""
+async def orphan_sweep(db: Session, vast: VastClient, *, install_id: str) -> None:
+    """Every 5 minutes: destroy this install's `tuneflow-<install id>-*` machines that no active run owns,
+    fail active runs that lost theirs, and retry destroys that failed earlier. Machines of other installs
+    on the same Vast.ai account are never touched."""
     for inst in db.scalars(select(Instance).where(Instance.status == "destroy_failed")).all():
         try:
             await vast.destroy_instance(inst.vast_id)
@@ -409,9 +432,9 @@ async def orphan_sweep(db: Session, vast: VastClient) -> None:
         log.warning("orphan sweep could not list instances: %s", exc)
         return
     for info in live:
-        if not info.label.startswith(LABEL_PREFIX):
+        run_id = run_id_in_label(db, info.label, install_id)
+        if run_id is None:
             continue  # not ours
-        run_id = info.label[len(LABEL_PREFIX):]
         run = db.get(Run, run_id)
         if run is not None and run.status == "provisioning":
             continue  # start_run may be between renting and recording it

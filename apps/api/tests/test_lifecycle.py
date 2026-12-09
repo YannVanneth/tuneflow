@@ -9,6 +9,7 @@ import pytest
 
 from tests.fakes.vast import FakeVast, make_offer
 from tests.helpers_runs import make_booted_run, make_dataset, make_run, make_user
+from tuneflow_api.core.instance_key import install_id
 from tuneflow_api.estimator.catalog import get_model
 from tuneflow_api.jobspec import JobSpec
 from tuneflow_api.models import Instance, Run
@@ -18,6 +19,7 @@ from tuneflow_api.runs.jobspec_compiler import compile_jobspec
 from tuneflow_api.runs.tokens import check_run_token, run_token
 
 HMAC = "test-hmac-key"
+INSTALL = install_id(HMAC)
 
 
 @pytest.fixture()
@@ -94,7 +96,7 @@ def test_start_run_rents_cheapest_fit_and_boots(env):
     assert run.dph_usd == 0.40 and run.gpu_name == "RTX 4090"
     assert run.started_at is not None and run.estimate_json
     [created] = vast.created
-    assert created["label"] == "tuneflow-run_test"
+    assert created["label"] == f"tuneflow-{INSTALL}-run_test"
     env_vars = created["env"]
     assert env_vars["TF_CALLBACK_TOKEN"] == run_token(HMAC, "run_test", "events")
     assert env_vars["TF_HF_TOKEN"] == "hf_secret"
@@ -221,7 +223,7 @@ def test_destroy_failure_is_retried_by_the_sweep(env):
     asyncio.run(lifecycle.cancel_run(db, vast, run.id))
     assert instances(db)[0].status == "destroy_failed"
     assert db.get(Run, run.id).status == "cancelled"
-    asyncio.run(lifecycle.orphan_sweep(db, vast))
+    asyncio.run(lifecycle.orphan_sweep(db, vast, install_id=INSTALL))
     assert instances(db)[0].status == "destroyed"
     assert vast.live_ids == []
 
@@ -318,14 +320,14 @@ def test_orphan_sweep_destroys_unowned_instances(env):
     done, done_iid = make_booted_run(db, user, ds, vast, run_id="run_done", status="failed")
     done.finished_at = now
     db.commit()
-    stray = vast.add_stray("tuneflow-run_unknown")  # no run at all
+    stray = vast.add_stray(f"tuneflow-{INSTALL}-run_unknown")  # no run at all
     # An active run whose recorded machine is not the one Vast has under its label.
     _, lost_iid = make_booted_run(db, user, ds, vast, run_id="run_lost")
     vast.instances.pop(lost_iid)
     lost_extra = vast.add_stray("tuneflow-run_lost")
     mine_not = vast.add_stray("someone-elses-machine")  # not ours: never touched
 
-    asyncio.run(lifecycle.orphan_sweep(db, vast))
+    asyncio.run(lifecycle.orphan_sweep(db, vast, install_id=INSTALL))
     db.expire_all()
     assert set(vast.live_ids) == {live_iid, mine_not}
     assert {done_iid, stray, lost_extra} <= set(vast.destroyed)
@@ -338,5 +340,5 @@ def test_orphan_sweep_leaves_machine_being_rented(env):
     vast = FakeVast()
     make_run(db, user, ds, status="provisioning", last_heartbeat_at=datetime.now(UTC))
     iid = vast.add_stray("tuneflow-run_test")  # start_run is between create and commit
-    asyncio.run(lifecycle.orphan_sweep(db, vast))
+    asyncio.run(lifecycle.orphan_sweep(db, vast, install_id=INSTALL))
     assert vast.live_ids == [iid]

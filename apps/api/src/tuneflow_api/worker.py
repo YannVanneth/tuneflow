@@ -15,7 +15,7 @@ from arq.connections import RedisSettings
 
 from tuneflow_api.connection_tests import resolve_public_url
 from tuneflow_api.core import config
-from tuneflow_api.core.instance_key import load_or_create_instance_keys
+from tuneflow_api.core.instance_key import install_id, load_or_create_instance_keys
 from tuneflow_api.db import Base, make_session_factory
 from tuneflow_api.models import Run
 from tuneflow_api.providers.vast.demo import DemoVast
@@ -123,7 +123,7 @@ async def watchdog(ctx: dict) -> None:
 async def orphan_sweep(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
         if vast is not None:
-            await lifecycle.orphan_sweep(db, vast)
+            await lifecycle.orphan_sweep(db, vast, install_id=install_id(ctx["keys"].hmac_key))
 
 
 class WorkerSettings:

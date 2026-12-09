@@ -46,3 +46,68 @@ def test_hugging_face_destination_without_token_is_refused(client, enqueued):
     assert r.json()["detail"] == ("Saving to Hugging Face is not set up yet. Ask your admin to connect it in "
                                   "Settings.")
     assert enqueued == []
+
+
+# --- #14 machine labels carry this install's id; the sweep touches only its own ---------------------
+
+
+def _lc_env(app, data_dir):
+    from tests.helpers_runs import make_dataset, make_user
+
+    db = app.state.session_factory()
+    user = make_user(db)
+    ds = make_dataset(db, user, data_dir)
+    return db, user, ds
+
+
+def test_install_id_is_short_stable_and_secret_derived():
+    from tuneflow_api.core.instance_key import install_id
+
+    a = install_id("key-one")
+    assert len(a) == 8 and int(a, 16) >= 0
+    assert a == install_id("key-one") and a != install_id("key-two")
+
+
+def test_rented_machine_label_names_the_install(app, data_dir):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from tests.fakes.vast import FakeVast, make_offer
+    from tests.helpers_runs import make_run
+    from tuneflow_api.core.instance_key import install_id
+    from tuneflow_api.runs import lifecycle
+
+    with TestClient(app):
+        db, user, ds = _lc_env(app, data_dir)
+        make_run(db, user, ds, hf_repo="team/bot")
+        vast = FakeVast(offers=[make_offer(1)])
+        asyncio.run(lifecycle.start_run(db, vast, "run_test", public_url="https://tf.example.com", image="img",
+                                        hmac_key="k", team_cap_usd=5.0, hf_token="hf"))
+        assert vast.created[0]["label"] == f"tuneflow-{install_id('k')}-run_test"
+        db.close()
+
+
+def test_orphan_sweep_only_touches_this_installs_machines(app, data_dir):
+    import asyncio
+    from datetime import UTC, datetime
+
+    from fastapi.testclient import TestClient
+
+    from tests.fakes.vast import FakeVast
+    from tests.helpers_runs import make_booted_run
+    from tuneflow_api.runs import lifecycle
+
+    with TestClient(app):
+        db, user, ds = _lc_env(app, data_dir)
+        vast = FakeVast()
+        done, done_iid = make_booted_run(db, user, ds, vast, run_id="run_done", status="failed")  # old label form
+        done.finished_at = datetime.now(UTC)
+        db.commit()
+        mine = vast.add_stray("tuneflow-aaaa1111-run_unknown")
+        other_install = vast.add_stray("tuneflow-bbbb2222-run_theirs")
+        other_old_form = vast.add_stray("tuneflow-run_theirs")  # old form, but no such run here
+        asyncio.run(lifecycle.orphan_sweep(db, vast, install_id="aaaa1111"))
+        assert {done_iid, mine} <= set(vast.destroyed)
+        assert set(vast.live_ids) == {other_install, other_old_form}
+        db.close()

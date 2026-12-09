@@ -90,7 +90,7 @@ class Instance(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     vast_id: Mapped[int] = mapped_column(Integer, unique=True)
     offer_id: Mapped[int] = mapped_column(Integer)
-    label: Mapped[str] = mapped_column(String(100))  # "tuneflow-<run id>", used by the orphan sweep
+    label: Mapped[str] = mapped_column(String(100))  # "tuneflow-<install id>-<run id>", used by the orphan sweep
     status: Mapped[str] = mapped_column(String(20), default="creating")  # creating|running|destroyed|destroy_failed
     dph_usd: Mapped[float] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
