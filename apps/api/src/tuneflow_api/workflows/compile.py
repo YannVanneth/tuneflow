@@ -135,7 +135,8 @@ def compile_graph(graph: Graph) -> tuple[RunChoices | None, list[Problem]]:
             effort=value(teach, "effort"),
             style=value(teach, "style"),
             speed=value(compute, "speed"),
-            advanced={k: teach.config.get(k) for k in ADVANCED},
+            advanced={**{k: teach.config.get(k) for k in ADVANCED},
+                      "allow_interruptible": bool(value(compute, "allow_interruptible"))},
             gguf_quant=value(gguf, "quant"),
             compare=bool(check is not None and value(check, "compare")),
         )

@@ -268,6 +268,8 @@ export const KM_AUTOPILOT: Record<string, string> = {
   "A little more money to finish sooner.": "ចំណាយលុយបន្ថែមបន្តិច ដើម្បីបញ្ចប់លឿនជាង។",
   Fastest: "លឿនបំផុត",
   "Finish as soon as possible.": "បញ្ចប់ឱ្យបានលឿនតាមដែលអាចធ្វើទៅបាន។",
+  "Allow cheaper computers that can be taken back": "អនុញ្ញាតកុំព្យូទ័រថោកជាង ដែលអាចត្រូវគេយកមកវិញ",
+  "Costs less. If the computer is taken back, training saves its progress and continues on another one.": "ចំណាយតិចជាង។ បើកុំព្យូទ័រត្រូវគេយកមកវិញ ការបង្ហាត់រក្សាទុកវឌ្ឍនភាព ហើយបន្តលើកុំព្យូទ័រផ្សេងទៀត។",
   "Check quality": "ពិនិត្យគុណភាព",
   "Asks your test questions before and after training so you can compare the answers.":
     "សួរសំណួរសាកល្បងរបស់អ្នក មុន និងក្រោយការបង្វឹក ដើម្បីឱ្យអ្នកអាចប្រៀបធៀបចម្លើយ។",

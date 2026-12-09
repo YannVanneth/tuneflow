@@ -78,6 +78,10 @@ NODE_TYPES: list[NodeType] = [
                 Option(value="balanced", label="Balanced", hint="A little more money to finish sooner."),
                 Option(value="fastest", label="Fastest", hint="Finish as soon as possible."),
             ]),
+            NodeField(key="allow_interruptible", label="Allow cheaper computers that can be taken back",
+                      kind="toggle", default=False, group="advanced",
+                      help="Costs less. If the computer is taken back, training saves its progress and continues "
+                           "on another one."),
         ],
     ),
     NodeType(

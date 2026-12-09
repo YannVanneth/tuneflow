@@ -215,6 +215,8 @@
     "A little more money to finish sooner.",
     "Fastest",
     "Finish as soon as possible.",
+    "Allow cheaper computers that can be taken back",
+    "Costs less. If the computer is taken back, training saves its progress and continues on another one.",
     "Check quality",
     "Asks your test questions before and after training so you can compare the answers.",
     "Compare before and after",
