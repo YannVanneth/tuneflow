@@ -1,0 +1,228 @@
+"""Make training examples from a build's pieces of text (a worker job, or in-process in demo mode and tests).
+
+- Pieces are sent to the AI 4 at a time. After each one, its examples are saved (with their quality marks) and
+  the build's spend and progress are updated, so nothing already paid for is lost.
+- Before each call, the spend so far plus what the calls in flight may still cost plus this call's high
+  estimate must stay within the plan's cap (the estimate's high figure +20%, or the budget left). Otherwise
+  generation stops without making the call.
+- A refused or malformed answer skips only its own piece. A rejected key, an unknown model, a rate limit that
+  outlasted the SDK's retries or an unreachable provider stops everything still waiting.
+- At the end: with at least 10 examples, some are held out as test questions and the build goes to
+  `reviewing`; otherwise it goes to `failed` with a plain sentence. The spend is kept either way.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+from collections import OrderedDict
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tuneflow_api.builds.estimate import CONCURRENCY, GenPlan
+from tuneflow_api.builds.prompts import GeneratedExamples, system_prompt, user_prompt, valid_example
+from tuneflow_api.builds.quality import DuplicateIndex, check_example
+from tuneflow_api.llm.types import LlmClient, LlmError
+from tuneflow_api.models import BuildChunk, BuildExample, BuildSource, DatasetBuild
+
+log = logging.getLogger(__name__)
+
+MIN_EXAMPLES = 10
+MAX_TEST = 20
+TEST_SHARE = 0.05
+STOP_ALL = frozenset({"auth", "bad_request", "rate_limited", "unavailable"})
+ERROR_CODES = {"auth": "llm_key_invalid", "rate_limited": "llm_rate_limited", "refused": "llm_refused"}
+MAX_DETAIL = 2000
+
+
+def build_error_code(err: LlmError) -> str:
+    return ERROR_CODES.get(err.code, "unknown")
+
+
+def test_count(n_examples: int) -> int:
+    """How many examples to hold out as test questions: 5%, at most 20."""
+    return min(MAX_TEST, round(n_examples * TEST_SHARE))
+
+
+test_count.__test__ = False  # not a pytest test
+
+
+def _spread(ids: list[int], k: int) -> list[int]:
+    return [ids[math.floor((i + 0.5) * len(ids) / k)] for i in range(k)] if k else []
+
+
+def pick_test_examples(rows: list[tuple[int, str, bool]], n: int) -> list[int]:
+    """Ids of n examples to hold out, from rows of (id, source id, flagged): shared out across sources in turn,
+    spread through each source, and examples with no quality marks first."""
+    by_source: OrderedDict[str, list[tuple[int, bool]]] = OrderedDict()
+    for eid, source, flagged in rows:
+        by_source.setdefault(source, []).append((eid, flagged))
+    quota = dict.fromkeys(by_source, 0)
+    left = min(n, len(rows))
+    while left > 0:
+        for source, items in by_source.items():
+            if left and quota[source] < len(items):
+                quota[source] += 1
+                left -= 1
+    picked: list[int] = []
+    for source, items in by_source.items():
+        clean = [eid for eid, flagged in items if not flagged]
+        marked = [eid for eid, flagged in items if flagged]
+        k = quota[source]
+        picked += _spread(clean, k) if k <= len(clean) else clean + _spread(marked, k - len(clean))
+    return picked
+
+
+@dataclass
+class _State:
+    spent: float = 0.0
+    reserved: float = 0.0
+    done: int = 0
+    made: int = 0
+    stop: bool = False
+    gone: bool = False  # the build was deleted while its examples were being made
+    budget_stopped: bool = False
+    problems: list[LlmError] = field(default_factory=list)
+
+
+async def run_build(session_factory, build_id: str, llm: LlmClient, plan: GenPlan) -> None:
+    db = session_factory()
+    try:
+        await _run(db, build_id, llm, plan)
+    except Exception as exc:
+        log.exception("making examples for %s crashed", build_id)
+        db.rollback()
+        b = db.get(DatasetBuild, build_id)
+        if b is None:
+            _drop_orphans(db, build_id)
+        elif b.status == "generating":
+            b.status, b.error_code = "failed", "unknown"
+            b.error_detail = f"generation crashed: {type(exc).__name__}: {exc}"[:MAX_DETAIL]
+            db.commit()
+    finally:
+        db.close()
+
+
+def _exists(db: Session, build_id: str) -> bool:
+    return db.scalar(select(DatasetBuild.id).where(DatasetBuild.id == build_id)) is not None
+
+
+def _drop_orphans(db: Session, build_id: str) -> None:
+    """The build was deleted mid-run: remove any example saved for it after its own clean-up ran."""
+    db.rollback()
+    db.query(BuildExample).filter(BuildExample.build_id == build_id).delete(synchronize_session=False)
+    db.commit()
+    log.info("build %s was deleted while making examples; stopped", build_id)
+
+
+async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> None:
+    b = db.get(DatasetBuild, build_id)
+    if b is None or b.status != "generating":
+        return
+    chunks = {c.id: c for c in db.scalars(select(BuildChunk).where(BuildChunk.build_id == build_id,
+                                                                    BuildChunk.id.in_(plan.chunk_ids)))}
+    names = dict(db.execute(select(BuildSource.id, BuildSource.name).where(BuildSource.build_id == build_id)).all())
+    order = [cid for cid in plan.chunk_ids if cid in chunks]
+    seen = DuplicateIndex()
+    for e in db.scalars(select(BuildExample).where(BuildExample.build_id == build_id,
+                                                   BuildExample.deleted.is_(False))):
+        seen.add(e.id, json.loads(e.messages_json))
+    system = system_prompt(b.goal)
+    st = _State()
+    sem = asyncio.Semaphore(CONCURRENCY)
+    b.progress = 0.0
+    db.commit()
+
+    def save(cost: float) -> None:
+        st.done += 1
+        b.gen_cost_usd = (b.gen_cost_usd or 0.0) + cost
+        b.progress = round(st.done / max(1, len(order)), 4)
+        db.commit()
+
+    async def one(cid: int) -> None:
+        async with sem:
+            if st.stop:
+                return
+            high = plan.call_high_usd.get(cid, 0.0)
+            if st.spent + st.reserved + high > plan.cap_usd + 1e-12:
+                st.stop = st.budget_stopped = True
+                return
+            chunk = chunks[cid]
+            st.reserved += high
+            try:
+                result = await llm.generate_json(
+                    system=system, user=user_prompt(b.goal, chunk.text, chunk.heading, names.get(chunk.source_id),
+                                                    plan.per_chunk),
+                    schema=GeneratedExamples, max_tokens=plan.max_tokens)
+            except LlmError as exc:
+                cost = float(getattr(exc, "cost_usd", 0.0))
+                st.problems.append(exc)
+                st.stop = st.stop or exc.code in STOP_ALL
+            except Exception as exc:  # noqa: BLE001 - one bad answer must not lose the others
+                log.warning("making examples for %s: piece %s failed: %r", build_id, cid, exc)
+                cost = 0.0
+                st.problems.append(LlmError("unknown", f"{type(exc).__name__}: {exc}"))
+            else:
+                cost = result.cost_usd
+                if not _exists(db, build_id):
+                    st.stop = st.gone = True
+                    return
+                for ex in result.parsed.examples:
+                    msgs = [m.model_dump() for m in ex.messages]
+                    if not valid_example(b.goal, msgs):
+                        continue
+                    row = BuildExample(build_id=build_id, chunk_id=cid, messages_json=json.dumps(msgs),
+                                       issues_json=json.dumps(check_example(msgs, chunk.text, b.goal, seen)))
+                    db.add(row)
+                    db.flush()
+                    seen.add(row.id, msgs)
+                    st.made += 1
+            finally:
+                st.reserved -= high
+            if st.gone or not _exists(db, build_id):
+                st.stop = st.gone = True
+                db.rollback()
+                return
+            st.spent += cost
+            save(cost)
+
+    await asyncio.gather(*(one(cid) for cid in order))
+    if st.gone or not _exists(db, build_id):
+        _drop_orphans(db, build_id)
+        return
+    _finish(db, b, st)
+
+
+def _finish(db: Session, b: DatasetBuild, st: _State) -> None:
+    rows = db.execute(
+        select(BuildExample.id, BuildChunk.source_id, BuildExample.issues_json)
+        .join(BuildChunk, BuildChunk.id == BuildExample.chunk_id, isouter=True)
+        .where(BuildExample.build_id == b.id, BuildExample.deleted.is_(False)).order_by(BuildExample.id)
+    ).all()
+    details = "; ".join(str(p) for p in st.problems)
+    if st.budget_stopped:
+        details = ("stopped at the spending cap; " + details).rstrip("; ")
+    b.error_detail = details[:MAX_DETAIL] or None
+    if len(rows) >= MIN_EXAMPLES:
+        test_ids = set(pick_test_examples([(eid, src or "", issues != "[]") for eid, src, issues in rows],
+                                          test_count(len(rows))))
+        for e in db.scalars(select(BuildExample).where(BuildExample.id.in_(test_ids))):
+            e.is_test = True
+        b.status, b.error_code, b.progress = "reviewing", None, 1.0
+    else:
+        stopping = next((p for p in st.problems if p.code in STOP_ALL), None)
+        if stopping is not None:
+            code = build_error_code(stopping)
+        elif st.budget_stopped:
+            code = "over_monthly_budget"
+        elif st.problems:
+            code = build_error_code(st.problems[0])
+        else:
+            code = "no_examples"
+        b.status, b.error_code = "failed", code
+    db.commit()
+    log.info("made %s examples for %s (%s), spent $%.4f", len(rows), b.id, b.status, st.spent)
