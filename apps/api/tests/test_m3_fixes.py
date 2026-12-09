@@ -433,3 +433,16 @@ def test_start_job_that_crashes_before_renting_fails_the_run(app, data_dir, monk
         run = db.get(Run, "run_test")
         assert run.status == "failed" and run.failure_code == "unknown" and run.spent_usd == 0
         db.close()
+
+
+# --- (extra) Hugging Face counts as set up only once a saving token is saved -----------------------
+
+
+def test_huggingface_status_needs_a_saved_token(client):
+    setup_admin(client)
+    assert client.get("/api/settings/status").json()["huggingface"] is False
+    assert client.get("/api/setup/status").json()["status"]["huggingface"] is False
+    assert client.put("/api/settings/huggingface", json={"client_id": "abc"}).status_code == 200
+    assert client.get("/api/settings/status").json()["huggingface"] is False
+    connect_hf(client)
+    assert client.get("/api/settings/status").json()["huggingface"] is True
