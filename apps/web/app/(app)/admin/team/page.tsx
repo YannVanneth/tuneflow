@@ -6,6 +6,7 @@ import { IconPencil, IconPlus, IconTrash, IconUsers } from "@tabler/icons-react"
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PAGE, PageHeader, Select, Spinner, useToast } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
+import { parseDollars } from "@/lib/money";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import type { Role, User } from "@/lib/types";
@@ -41,12 +42,14 @@ function AddMember({ open, onClose, onAdded }: { open: boolean; onClose: () => v
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password.length < 8) return setError(t("The password needs at least 8 characters."));
+    const parsed = parseDollars(budget);
+    if (!parsed.ok) return setError(t("Enter a budget of 0 or more."));
     setBusy(true);
     setError(null);
     try {
       await api("/api/users", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role, monthly_budget_usd: budget === "" ? null : Number(budget) }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role, monthly_budget_usd: parsed.value }),
       });
       onAdded();
       onClose();
@@ -93,11 +96,12 @@ function EditMember({ user, onClose, onSaved }: { user: User | null; onClose: ()
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    if (budget === "" || Number(budget) < 0) return setError(t("Enter a budget of 0 or more."));
+    const parsed = parseDollars(budget);
+    if (!parsed.ok || parsed.value === null) return setError(t("Enter a budget of 0 or more."));
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ role, monthly_budget_usd: Number(budget) }) });
+      await api(`/api/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ role, monthly_budget_usd: parsed.value }) });
       onSaved();
       onClose();
     } catch (err) {

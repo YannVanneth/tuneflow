@@ -7,12 +7,12 @@ export class ApiError extends Error {
   }
 }
 
-function messageOf(detail: unknown, status: number): string {
+export function messageOf(detail: unknown, status: number): string {
+  // The API answers with one plain sentence; raw validation lists are never shown to people.
   if (typeof detail === "string" && detail) return detail;
-  // FastAPI validation errors: [{loc, msg, type}, ...]
-  if (Array.isArray(detail) && detail.length && typeof detail[0]?.msg === "string") return detail.map((d) => d.msg).join(" ");
+  if (status === 422 || Array.isArray(detail)) return "Some of the values aren't valid. Please check the form and try again.";
   if (status >= 500) return "Something went wrong on the server. Please try again in a moment.";
-  return `The request failed (${status}).`;
+  return "That didn't work. Please try again.";
 }
 
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
