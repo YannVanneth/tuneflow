@@ -212,8 +212,8 @@
     {
       "type": "compute",
       "category": "compute",
-      "label": "GPU & budget",
-      "help": "We rent a computer with a strong graphics card for the training and give it back when done.",
+      "label": "Budget & computer",
+      "help": "How much this training may spend. We rent a strong computer for it and give it back when done.",
       "icon": "IconCpu",
       "required": true,
       "max_count": 1,

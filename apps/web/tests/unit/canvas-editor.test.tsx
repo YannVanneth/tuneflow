@@ -79,7 +79,7 @@ describe("canvas editor", () => {
       nodes: WORKFLOW.graph.nodes.map((n) => (n.type === "compute" ? { ...n, config: { speed: "cheapest", max_spend_usd: 5 } } : n)),
     };
     const { last } = await setup(CHECK_OK, graph);
-    fireEvent.click(step("GPU & budget"));
+    fireEvent.click(step("Budget & computer"));
     const panel = inspector();
     expect(within(panel).getByLabelText("Most this training may spend")).toHaveValue("5");
     fireEvent.click(within(panel).getByRole("button", { name: "Auto: Most this training may spend" }));
@@ -146,7 +146,7 @@ describe("canvas editor", () => {
     fireEvent.click(step("Teach"));
     fireEvent.click(within(inspector()).getByRole("radio", { name: /Prefer better answers/ }));
     expect(nodeOf(last(), "teach").config.style).toBe("preference");
-    fireEvent.click(step("GPU & budget"));
+    fireEvent.click(step("Budget & computer"));
     fireEvent.click(within(inspector()).getByRole("radio", { name: /Fastest/ }));
     expect(nodeOf(last(), "compute").config.speed).toBe("fastest");
   });
