@@ -316,3 +316,43 @@ def test_i3_a_rerun_skips_pieces_already_made_and_counts_what_was_spent(app, cli
     assert len(rows) == 25
     assert ledger(app, "bld_test") == pytest.approx(0.044) and ledger(app, "bld_test") <= plan.cap_usd
     db.close()
+
+
+# --- I4: build uploads are cut off at the size limit, whatever the request says ---------------------------
+
+
+def multipart(size: int) -> tuple[bytes, str]:
+    boundary = "tfboundary"
+    head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"big.txt\"\r\n"
+            "Content-Type: text/plain\r\n\r\n").encode()
+    return head + b"a" * size + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def test_i4_build_upload_with_too_big_content_length_is_refused(app, client, member):
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+    from tuneflow_api.builds.schemas import MAX_SOURCE_BYTES
+
+    bid = build_for(app, member, status="draft", n_sources=0)
+    body, ctype = multipart(10)
+    r = client.post(f"/api/builds/{bid}/sources", content=body,
+                    headers={"content-type": ctype, "content-length": str(MAX_SOURCE_BYTES * 2)})
+    assert r.status_code == 413 and r.json()["detail"] == BUILD_ERRORS["file_too_big"]
+
+
+def test_i4_build_upload_sent_in_chunks_is_cut_off_at_the_limit(app, client, member, monkeypatch):
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+
+    monkeypatch.setattr(builds_router, "MAX_BYTES", 2000)
+    bid = build_for(app, member, status="draft", n_sources=0)
+    body, ctype = multipart(200_000)  # over the 2000 byte limit + the multipart slack
+
+    def chunks():  # no Content-Length: the body arrives in pieces
+        for i in range(0, len(body), 1000):
+            yield body[i:i + 1000]
+
+    r = client.post(f"/api/builds/{bid}/sources", content=chunks(), headers={"content-type": ctype})
+    assert r.status_code == 413 and r.json()["detail"] == BUILD_ERRORS["file_too_big"]
+
+    small, ctype = multipart(100)
+    r = client.post(f"/api/builds/{bid}/sources", content=iter([small]), headers={"content-type": ctype})
+    assert r.status_code == 201, r.text
