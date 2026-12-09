@@ -59,6 +59,7 @@ def project_sentences() -> list[str]:
            template(check.over_team_limit_message(A), cap="1,111.11"),
            template(create.over_run_limit_message(A), cap="1,111.11"),
            template(create.over_budget_left_message(A, B), spend="1,111.11", free="2,222.22"),
+           "Using a cheaper interruptible computer saves about ${usd} compared to a regular one.",
            # Step summaries
            template(f"{1111:,} examples", n="1,111"),
            template(f"RTX 4090, up to {create.money(A)}", gpu="RTX 4090", usd="1,111.11")]

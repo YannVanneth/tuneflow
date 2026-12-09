@@ -102,4 +102,31 @@ describe("trainings list", () => {
     await flush();
     expect(screen.getByText("No trainings with this status.")).toBeInTheDocument();
   });
+
+  it("pages past 200 trainings using offset and never sends limit > 200", async () => {
+    const many: RunSummary[] = Array.from({ length: 220 }, (_, i) => ({
+      ...RUN_LIST[1], id: `run_many_${i}`, name: `Training ${i}`, status: "ready",
+    }));
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/runs/limits") return json({ run_max_spend_usd: 5, remaining_budget_usd: 20, demo_gpu: false });
+      const u = new URL(url, "http://x");
+      urls.push(u);
+      const limit = Number(u.searchParams.get("limit") ?? 20);
+      const offset = Number(u.searchParams.get("offset") ?? 0);
+      if (limit > 200) return json({ detail: "limit must be <= 200" }, 422);
+      return json(many.slice(offset, offset + limit));
+    }));
+
+    await start();
+    expect(shown()).toBe(20);
+    for (let click = 1; click <= 10; click++) {
+      fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      await flush();
+    }
+    expect(shown()).toBe(220);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(urls.every((u) => Number(u.searchParams.get("limit")) <= 200)).toBe(true);
+    expect(urls.some((u) => Number(u.searchParams.get("offset") ?? 0) >= 200)).toBe(true);
+  });
 });

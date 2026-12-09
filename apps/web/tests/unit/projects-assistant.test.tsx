@@ -131,6 +131,22 @@ describe("AI helper", () => {
     expect(within(panel).queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
+  it("closing Ask AI via the top-bar toggle discards the active proposal and clears the preview", async () => {
+    const panel = await openHelper();
+    await ask(panel, "Save it to Hugging Face");
+    expect(hasStep("Save to Hugging Face")).toBe(true);
+
+    // Close via top-bar Ask AI toggle button instead of the panel's X button.
+    fireEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+    await settle();
+    expect(hasStep("Save to Hugging Face")).toBe(false);
+
+    // Reopening confirms the proposal was marked discarded.
+    fireEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+    await settle();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
   it("a plain error shows in place of the reply", async () => {
     answer = async () => json({ detail: "The AI helper needs an AI provider. Ask your admin to connect one in Settings." }, 400);
     const panel = await openHelper();
