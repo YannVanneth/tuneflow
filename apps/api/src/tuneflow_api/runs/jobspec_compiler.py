@@ -1,0 +1,60 @@
+"""Turn a run into the JobSpec the GPU runner executes (packages/jobspec/jobspec.schema.json)."""
+
+from urllib.parse import quote
+
+from tuneflow_api.estimator import TrainPlan
+from tuneflow_api.jobspec import JobSpec
+from tuneflow_api.models import Dataset, Run
+from tuneflow_api.runs.schemas import ModelCard
+
+CALLBACK_TOKEN_ENV = "TF_CALLBACK_TOKEN"
+HF_TOKEN_ENV = "TF_HF_TOKEN"
+
+
+def callback_url(public_url: str, run_id: str) -> str:
+    return f"{public_url.rstrip('/')}/api/runner/runs/{run_id}/events"
+
+
+def data_url(public_url: str, run_id: str, token: str) -> str:
+    return f"{public_url.rstrip('/')}/api/runner/runs/{run_id}/data?token={quote(token)}"
+
+
+def compile_jobspec(
+    *,
+    run: Run,
+    dataset: Dataset,
+    model: ModelCard,
+    plan: TrainPlan,
+    public_url: str,
+    token: str,
+    hf_token_env: str | None = None,
+    gguf_quant: str = "q4_k_m",
+) -> JobSpec:
+    """A validated JobSpec. `token` only goes into the data URL; the callback token travels in the
+    environment variable named by callback.token_env."""
+    outputs = []
+    if run.hf_repo:
+        if not hf_token_env:
+            raise ValueError("hf_repo needs hf_token_env")
+        outputs.append({"type": "hf_hub", "repo_id": run.hf_repo, "private": True, "token_env": hf_token_env})
+    spec = {
+        "spec_version": 1,
+        "run_id": run.id,
+        "engine": "unsloth",
+        "model": {"base": model.hf_id, "chat_template": None, "load_in_4bit": True,
+                  "max_seq_len": plan.max_seq_len},
+        "data": {"url": data_url(public_url, run.id, token), "format": dataset.format, "eval_split": 0.05},
+        "method": {
+            "type": "qlora",
+            "objective": "dpo" if dataset.format == "preference" else "sft",
+            "lora": {"r": plan.lora_r, "alpha": plan.lora_r, "dropout": 0, "target_modules": ["all-linear"]},
+        },
+        "train": {"epochs": plan.epochs, "lr": plan.lr, "batch_size": plan.batch_size,
+                  "grad_accum": plan.grad_accum, "packing": False, "scheduler": "linear",
+                  "warmup_ratio": 0.03, "seed": 42, "save_every_steps": None},
+        "post": {"eval": True, "compare_questions_url": None, "merge": True, "gguf": [gguf_quant]},
+        "outputs": outputs,
+        "checkpoint_target": None,
+        "callback": {"url": callback_url(public_url, run.id), "token_env": CALLBACK_TOKEN_ENV},
+    }
+    return JobSpec.model_validate(spec)

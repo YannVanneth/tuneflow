@@ -1,0 +1,88 @@
+"""Run rows -> the API shapes in runs/schemas.py."""
+
+import json
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.models import Artifact, Dataset, Run, RunEvent, User
+from tuneflow_api.runs.errors import describe
+from tuneflow_api.runs.schemas import (
+    ACTIVE_PHASES,
+    ArtifactOut,
+    Estimate,
+    MetricPoint,
+    RunDetail,
+    RunEventOut,
+    RunSummary,
+)
+
+
+def _model_label(model_id: str) -> str:
+    model = get_model(model_id)
+    return model.label if model else model_id
+
+
+def _owner_name(db: Session, run: Run) -> str:
+    owner = db.get(User, run.user_id)
+    return (owner.name or owner.email) if owner else ""
+
+
+def run_summary(db: Session, run: Run) -> RunSummary:
+    return RunSummary(
+        id=run.id,
+        name=run.name,
+        status=run.status,
+        model_id=run.model_id,
+        model_label=_model_label(run.model_id),
+        owner_name=_owner_name(db, run),
+        created_at=run.created_at,
+        finished_at=run.finished_at,
+        spent_usd=round(run.spent_usd or 0.0, 4),
+        cost_cap_usd=run.cost_cap_usd,
+        progress=run.progress,
+    )
+
+
+def _metrics(db: Session, run_id: str) -> list[MetricPoint]:
+    rows = db.scalars(
+        select(RunEvent).where(RunEvent.run_id == run_id, RunEvent.kind == "metric").order_by(RunEvent.seq)
+    )
+    points = []
+    for row in rows:
+        data = json.loads(row.data_json)
+        values = data.get("values") or {}
+        if "loss" not in values and "eval_loss" not in values:
+            continue
+        points.append(MetricPoint(step=int(data.get("step", 0)), loss=values.get("loss"),
+                                  eval_loss=values.get("eval_loss")))
+    return points
+
+
+def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
+    dataset = db.get(Dataset, run.dataset_id) if run.dataset_id else None
+    artifacts = db.scalars(select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.id))
+    return RunDetail(
+        **run_summary(db, run).model_dump(),
+        stage=run.stage,
+        effort=run.effort,
+        dataset_name=dataset.filename if dataset else None,
+        gpu_name=run.gpu_name,
+        dph_usd=run.dph_usd,
+        eta_seconds=run.eta_seconds,
+        started_at=run.started_at,
+        estimate=Estimate.model_validate_json(run.estimate_json) if run.estimate_json else None,
+        failure=describe(run.failure_code, run.failure_detail, is_admin=is_admin) if run.failure_code else None,
+        artifacts=[
+            ArtifactOut(kind=a.kind, uri=a.uri, size_bytes=a.size_bytes, meta=json.loads(a.meta_json or "{}"))
+            for a in artifacts
+        ],
+        metrics=_metrics(db, run.id),
+        hf_repo=run.hf_repo,
+        can_cancel=run.status in ACTIVE_PHASES and not run.cancel_requested,
+    )
+
+
+def event_out(row: RunEvent) -> RunEventOut:
+    return RunEventOut(seq=row.seq, ts=row.ts, kind=row.kind, data=json.loads(row.data_json))

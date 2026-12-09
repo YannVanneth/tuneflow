@@ -9,7 +9,17 @@ from tuneflow_api.core.instance_key import load_or_create_instance_keys
 from tuneflow_api.db import Base, make_session_factory
 from tuneflow_api.errors import install_error_handlers
 from tuneflow_api.login_limiter import LoginLimiter
-from tuneflow_api.routers import admin, auth, estimates, settings, setup, users
+from tuneflow_api.routers import (
+    admin,
+    auth,
+    datasets,
+    estimates,
+    runner,
+    runs,
+    settings,
+    setup,
+    users,
+)
 from tuneflow_api.tunnel_gate import install_tunnel_gate
 
 
@@ -35,6 +45,9 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
     for module in (setup, auth, settings, users, admin):
         app.include_router(module.router)
     app.include_router(estimates.router)
+    app.include_router(datasets.router)
+    app.include_router(runs.router)
+    app.include_router(runner.router)
 
     @app.get("/api/health")
     def health():
