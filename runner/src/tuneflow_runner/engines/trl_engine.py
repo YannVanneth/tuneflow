@@ -19,8 +19,8 @@ from tuneflow_runner.engines import mapping
 from tuneflow_runner.interfaces import PreparedData, RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
 
-TRL_OBJECTIVES = ("sft", "dpo", "orpo", "kto")
-PREFERENCE_OBJECTIVES = ("dpo", "orpo", "kto")
+TRL_OBJECTIVES = mapping.SUPPORTED_OBJECTIVES
+PREFERENCE_OBJECTIVES = mapping.PREFERENCE_OBJECTIVES
 
 
 @dataclass
@@ -47,9 +47,16 @@ def data_mismatch(spec: JobSpec) -> str | None:
     """A reason when the objective cannot train on the data's format."""
     objective, fmt = spec.method.objective, spec.data.format
     if objective in PREFERENCE_OBJECTIVES and fmt != "preference":
+        if objective == "kto":
+            return (
+                f"kto training needs preference data (prompt/completion/label or "
+                f"prompt/chosen/rejected), not {fmt}"
+            )
         return f"{objective} training needs preference data (prompt, chosen, rejected), not {fmt}"
     if objective == "sft" and fmt == "preference":
         return "sft training needs chat, instruction or text data, not preference data"
+    if objective == "cpt" and fmt != "text":
+        return f"cpt training needs plain text data ('text' format), not {fmt}"
     return None
 
 
@@ -82,6 +89,29 @@ def _read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def prepare_kto_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalise KTO rows: keep (prompt, completion, label) or split preference pairs."""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if "completion" in row and "label" in row:
+            out.append(
+                {
+                    "prompt": row["prompt"],
+                    "completion": row["completion"],
+                    "label": bool(row["label"]),
+                }
+            )
+        elif "chosen" in row and "rejected" in row:
+            out.append({"prompt": row["prompt"], "completion": row["chosen"], "label": True})
+            out.append({"prompt": row["prompt"], "completion": row["rejected"], "label": False})
+        else:
+            raise RunnerError(
+                "bad_data",
+                "KTO rows must have either (prompt, completion, label) or (prompt, chosen, rejected)",
+            )
+    return out
+
+
 def load_datasets(data: PreparedData, objective: str):
     """(train, eval) Hugging Face datasets from the canonical JSONL; eval is None if empty."""
     from datasets import Dataset
@@ -92,23 +122,20 @@ def load_datasets(data: PreparedData, objective: str):
         rows = _read_jsonl(path)
         if not rows:
             return None
-        ds = Dataset.from_list(rows)
         if objective == "kto":
-            # KTO learns from single answers marked good or bad, not from pairs.
-            from trl.data_utils import unpair_preference_dataset
-
-            ds = unpair_preference_dataset(ds)
-        return ds
+            # KTO learns from single answers marked good or bad; split pairs when given.
+            rows = prepare_kto_rows(rows)
+        return Dataset.from_list(rows)
 
     return load(data.train_path), load(data.eval_path)
 
 
 def trainer_args(spec: JobSpec, out_dir: Path) -> dict[str, Any]:
-    """TrainingArguments kwargs plus what every TRL config adds: max length, precision."""
+    """TrainingArguments kwargs plus objective settings, max length, and precision."""
+    tm = mapping.trainer_for(spec)
     args = mapping.training_args(spec, out_dir)
     args["max_length"] = spec.model.max_seq_len
-    if spec.method.objective == "sft":
-        args["packing"] = spec.train.packing
+    args.update(tm.extra_args)
     if cuda_available():
         import torch
 
@@ -122,24 +149,11 @@ def trainer_args(spec: JobSpec, out_dir: Path) -> dict[str, Any]:
 
 def build_trainer(objective, model, tokenizer, train_ds, eval_ds, args, callbacks):
     """The TRL trainer for `objective`, built from TrainingArguments-style kwargs."""
-    if objective == "sft":
-        from trl import SFTConfig as Config
-        from trl import SFTTrainer as Trainer
-    elif objective == "dpo":
-        from trl import DPOConfig as Config
-        from trl import DPOTrainer as Trainer
-    elif objective == "kto":
-        from trl import KTOConfig as Config
-        from trl import KTOTrainer as Trainer
-    elif objective == "orpo":
-        # trl 1.x moved ORPO to trl.experimental.
-        from trl.experimental.orpo import ORPOConfig as Config
-        from trl.experimental.orpo import ORPOTrainer as Trainer
-    else:
-        raise RunnerError("unsupported_config", f"no trainer for the {objective} objective")
-    return Trainer(
+    tm = mapping.trainer_for_objective(objective)
+    trainer_cls, config_cls = mapping.resolve_trainer_classes(tm)
+    return trainer_cls(
         model=model,
-        args=Config(**args),
+        args=config_cls(**args),
         train_dataset=train_ds,
         eval_dataset=eval_ds,
         processing_class=tokenizer,
@@ -233,6 +247,8 @@ class TrlEngine:
 
     def supports(self, spec: JobSpec) -> str | None:
         objective = spec.method.objective
+        if objective == "grpo":
+            return mapping.GRPO_UNSUPPORTED_REASON
         if objective not in TRL_OBJECTIVES:
             return f"the {objective} objective is not available yet"
         mismatch = data_mismatch(spec)
@@ -252,6 +268,12 @@ class TrlEngine:
 
         spec = ctx.spec
         objective = spec.method.objective
+        mapping.validate_objective(objective)
+        if mapping.dora_fell_back_from_4bit(spec):
+            ctx.reporter.log(
+                "DoRA cannot use 4-bit loading; falling back to 16-bit.",
+                level="warning",
+            )
         model, tokenizer = load_base(spec)
         lora = mapping.lora_config(spec)
         if lora is not None:

@@ -43,7 +43,11 @@ def prepare_data(ctx: RunContext) -> None:
     data_dir = ctx.workdir / "data"
     raw = download(data.url, data_dir / "raw.jsonl")
 
-    normalise = _NORMALISERS[data.format]
+    normalise = (
+        _kto_or_preference
+        if data.format == "preference" and ctx.spec.method.objective == "kto"
+        else _NORMALISERS[data.format]
+    )
     rows: list[dict[str, Any]] = []
     for lineno, obj in read_jsonl_objects(raw):
         try:
@@ -210,6 +214,20 @@ def _instruction(obj: dict[str, Any]) -> dict[str, Any]:
 
 def _preference(obj: dict[str, Any]) -> dict[str, Any]:
     return {key: _text(obj, key) for key in ("prompt", "chosen", "rejected")}
+
+
+def _kto_or_preference(obj: dict[str, Any]) -> dict[str, Any]:
+    """KTO accepts binary (prompt, completion, label) rows or preference pairs."""
+    if "completion" in obj or "label" in obj:
+        prompt = _text(obj, "prompt")
+        completion = _text(obj, "completion")
+        if "label" not in obj or obj["label"] is None:
+            raise _BadRow("missing 'label'")
+        label = obj["label"]
+        if not isinstance(label, bool):
+            raise _BadRow(f"'label' must be true/false, got {_kind(label)}")
+        return {"prompt": prompt, "completion": completion, "label": label}
+    return _preference(obj)
 
 
 def _plain_text(obj: dict[str, Any]) -> dict[str, Any]:

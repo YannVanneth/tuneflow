@@ -77,10 +77,9 @@ def test_trl_lora_sft_on_cpu_is_supported(monkeypatch):
     assert get_engine("trl").supports(make_spec()) is None
 
 
-@pytest.mark.parametrize("objective", ["grpo", "simpo", "cpt"])
-def test_trl_later_objectives_are_unsupported(objective):
-    reason = get_engine("trl").supports(make_spec(method__objective=objective))
-    assert reason and objective in reason
+def test_trl_grpo_is_unsupported():
+    reason = get_engine("trl").supports(make_spec(method__objective="grpo"))
+    assert reason and "grpo" in reason.lower() and "reward" in reason.lower()
 
 
 def test_trl_preference_objective_needs_preference_data():
