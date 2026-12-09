@@ -78,8 +78,8 @@ export const KM_NEW_RUN: Record<string, string> = {
     "វាអាចចំណាយរហូតដល់ {high} ដែលលើសពី {left} ដែលនៅសល់ក្នុងថវិកាប្រចាំខែរបស់អ្នក។ សូមសាកល្បងខួរក្បាលតូចជាង ឬការកំណត់រហ័សជាង ឬសុំឱ្យអ្នកគ្រប់គ្រងបង្កើនថវិការបស់អ្នក។",
   "This could cost up to {high}, more than your team allows for one training. Try a smaller brain or a quicker setting, or ask your admin.":
     "វាអាចចំណាយរហូតដល់ {high} ដែលលើសពីអ្វីដែលក្រុមរបស់អ្នកអនុញ្ញាតសម្រាប់ការបង្វឹកមួយ។ សូមសាកល្បងខួរក្បាលតូចជាង ឬការកំណត់រហ័សជាង ឬសួរអ្នកគ្រប់គ្រង។",
-  "This could cost up to {high}, more than your {cap} limit. Raise the limit, or try a smaller brain or a quicker setting.":
-    "វាអាចចំណាយរហូតដល់ {high} ដែលលើសពីដែនកំណត់ {cap} របស់អ្នក។ សូមបង្កើនដែនកំណត់ ឬសាកល្បងខួរក្បាលតូចជាង ឬការកំណត់រហ័សជាង។",
+  "This could cost up to {high}, more than your {cap} limit. Set the limit to {suggest} or more, or try a smaller brain or a quicker setting. The limit should leave room for saving your AI at the end.":
+    "វាអាចចំណាយរហូតដល់ {high} ដែលលើសពីដែនកំណត់ {cap} របស់អ្នក។ សូមកំណត់ដែនកំណត់ {suggest} ឬច្រើនជាងនេះ ឬសាកល្បងខួរក្បាលតូចជាង ឬការកំណត់រហ័សជាង។ ដែនកំណត់គួរទុកកន្លែងសម្រាប់រក្សាទុក AI របស់អ្នកនៅចុងបញ្ចប់។",
   "Show technical details": "បង្ហាញព័ត៌មានបច្ចេកទេស",
   "Hide technical details": "លាក់ព័ត៌មានបច្ចេកទេស",
   GPU: "GPU",
