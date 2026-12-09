@@ -43,7 +43,7 @@ PYTHONWARNINGS="ignore::FutureWarning" uvx --quiet --from "datamodel-code-genera
   --disable-timestamp \
   --custom-file-header "# ${HEADER}"
 
-(cd "$tmp" && npx --yes --quiet "json-schema-to-typescript@${JS2TS_VERSION}" \
+(cd "$tmp" && bunx "json-schema-to-typescript@${JS2TS_VERSION}" \
   --input "$SCHEMA" \
   --output "$tmp/jobspec.ts" \
   --bannerComment "// ${HEADER}" \

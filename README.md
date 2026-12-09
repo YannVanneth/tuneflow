@@ -81,7 +81,7 @@ The full design is in [`docs/superpowers/specs/2026-12-09-tuneflow-design.md`](d
 
 The one-command Docker setup (`docker compose up`, then open `http://localhost:3000`) is part of M1 and coming soon. Until then, run the two apps directly.
 
-**Requirements:** Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Node.js 22+.
+**Requirements:** Python 3.12+ with [uv](https://docs.astral.sh/uv/), and [Bun](https://bun.sh/) 1.2+.
 
 ```bash
 # API (FastAPI) on :8000, using a local SQLite file
@@ -92,8 +92,8 @@ TUNEFLOW_DATA_DIR=./data TUNEFLOW_DATABASE_URL=sqlite:///./data/dev.db \
 
 # Web (Next.js) on :3000, which proxies /api to :8000
 cd apps/web
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 The two environment variables above are **development-only overrides**. A normal installation needs no environment variables or `.env` file: everything is configured in the browser.
@@ -102,7 +102,7 @@ The two environment variables above are **development-only overrides**. A normal
 
 ```bash
 cd apps/api && uv run pytest -q && uv run ruff check src tests
-cd apps/web && npm test && npm run typecheck
+cd apps/web && bun run test && bun run typecheck
 ```
 
 ## Project layout

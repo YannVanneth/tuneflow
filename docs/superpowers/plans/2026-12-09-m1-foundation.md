@@ -174,7 +174,7 @@ def test_generated_code_is_fresh():
     assert subprocess.run(["bash", str(ROOT / "scripts/gen-jobspec.sh"), "--check"]).returncode == 0
 ```
 - [ ] **Step 2:** `uv run pytest tests/test_jobspec.py -q`. Expected: FAIL (ImportError).
-- [ ] **Step 3:** Write the schema (JSON Schema draft 2020-12, `additionalProperties: false` on every object) and the example. In `gen-jobspec.sh`, run `uvx datamodel-code-generator --input-file-type jsonschema --output-model-type pydantic_v2.BaseModel` → `jobspec.py`, and `npx json-schema-to-typescript` → `jobspec.ts`. With `--check`, it generates to a temp directory and `diff`s against the checked-in files.
+- [ ] **Step 3:** Write the schema (JSON Schema draft 2020-12, `additionalProperties: false` on every object) and the example. In `gen-jobspec.sh`, run `uvx datamodel-code-generator --input-file-type jsonschema --output-model-type pydantic_v2.BaseModel` → `jobspec.py`, and `bunx json-schema-to-typescript` → `jobspec.ts`. With `--check`, it generates to a temp directory and `diff`s against the checked-in files.
 - [ ] **Step 4:** Run `bash scripts/gen-jobspec.sh && uv run pytest -q`. Expected: all pass.
 - [ ] **Step 5: Commit** (held): `git commit -m "feat: JobSpec contract with Python and TS codegen"`
 
@@ -207,16 +207,16 @@ it("num() uses Khmer digits in km", () => { /* num(2026) === "២០២៦"; in 
 it("Field shows English label and Khmer sub-label", () => { /* render <Field label="API key" km="សោ API">; both texts present */ });
 it("Button primary uses brand-600", () => { /* className contains "bg-brand-600" */ });
 ```
-- [ ] **Step 2:** `cd apps/web && npm test`. Expected: FAIL (modules missing).
+- [ ] **Step 2:** `cd apps/web && bun run test`. Expected: FAIL (modules missing).
 - [ ] **Step 3:** Implement the files listed above. Add the scripts `"test": "vitest run"`, `"dev": "API_INTERNAL_URL=http://localhost:8000 next dev"`, `"build"` and `"typecheck"`.
-- [ ] **Step 4:** Run `npm test && npm run typecheck && npm run build`. Expected: all pass, and `grep -r "dark:" apps/web/app apps/web/components` finds nothing.
+- [ ] **Step 4:** Run `bun run test && bun run typecheck && bun run build`. Expected: all pass, and `grep -r "dark:" apps/web/app apps/web/components` finds nothing.
 - [ ] **Step 5: Commit** (held): `git commit -m "feat(web): Next.js scaffold with Khmer light design system"`
 
 ### Task 6: Login + first-run Setup Wizard
 
 **Files:**
 - Create: `apps/web/middleware.ts`, `app/login/page.tsx`, `app/setup/page.tsx`, `app/setup/steps/{admin,public-url,vast,llm,google,huggingface,defaults,done}.tsx`, `components/test-button.tsx`, `lib/i18n/km.ts` (wizard strings)
-- Test: `apps/web/tests/e2e/setup.spec.ts` (Playwright; `webServer` starts `uv run uvicorn tuneflow_api.main:app --port 8000` with `TUNEFLOW_DATA_DIR`/`TUNEFLOW_DATABASE_URL` pointing at a temp SQLite file, plus `npm run dev`). External calls (Vast, LLM) are intercepted with `page.route` on `/api/settings/*/test`.
+- Test: `apps/web/tests/e2e/setup.spec.ts` (Playwright; `webServer` starts `uv run uvicorn tuneflow_api.main:app --port 8000` with `TUNEFLOW_DATA_DIR`/`TUNEFLOW_DATABASE_URL` pointing at a temp SQLite file, plus `bun run dev`). External calls (Vast, LLM) are intercepted with `page.route` on `/api/settings/*/test`.
 
 **Interfaces:**
 - Consumes: the Task 3 routes; the Task 5 kit and `useI18n`, `api`
@@ -233,9 +233,9 @@ it("Button primary uses brand-600", () => { /* className contains "bg-brand-600"
 - `middleware.ts` has no auth logic. Pages call `/api/auth/me` and `/api/setup/status` client-side and redirect.
 
 - [ ] **Step 1: Write failing Playwright tests:** `fresh install walks wizard to done` (fills admin, chooses custom URL, pastes keys, mocks the test responses ok, skips Google/HF, finishes, and lands on `/` with the admin's name visible) · `wizard resumes after reload` (reload after the Vast step and expect the AI provider step heading; `POST /api/setup/admin` is not called twice) · `after setup anonymous user goes to /login` · `login with wrong password shows friendly error`.
-- [ ] **Step 2:** `npx playwright test tests/e2e/setup.spec.ts`. Expected: FAIL.
+- [ ] **Step 2:** `bunx playwright test tests/e2e/setup.spec.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement the pages per the Interfaces block, using kit components only, light mode, and every label bilingual.
-- [ ] **Step 4:** Run `npx playwright test tests/e2e/setup.spec.ts && npm test && npm run typecheck`. Expected: all pass.
+- [ ] **Step 4:** Run `bunx playwright test tests/e2e/setup.spec.ts && bun run test && bun run typecheck`. Expected: all pass.
 - [ ] **Step 5: Commit** (held): `git commit -m "feat(web): login and first-run setup wizard"`
 
 ### Task 7: App shell, Admin Settings, Team, missing-settings banner
@@ -257,9 +257,9 @@ it("Button primary uses brand-600", () => { /* className contains "bg-brand-600"
   - `member is redirected from admin` (a member visiting `/admin/settings` lands on `/` and does not see the Admin nav)
   - `banner shows when Vast key missing and disappears after saving`
   - `switching to ខ្មែរ shows Khmer nav labels and html lang=km`
-- [ ] **Step 2:** `npx playwright test tests/e2e/admin.spec.ts`. Expected: FAIL.
+- [ ] **Step 2:** `bunx playwright test tests/e2e/admin.spec.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement per the Files and Interfaces blocks.
-- [ ] **Step 4:** Run `npx playwright test && npm test && npm run typecheck && npm run build`. Expected: all pass.
+- [ ] **Step 4:** Run `bunx playwright test && bun run test && bun run typecheck && bun run build`. Expected: all pass.
 - [ ] **Step 5: Commit** (held): `git commit -m "feat(web): app shell, admin settings, team and setup banner"`
 
 ### Task 8: Docker images + compose with zero env config
@@ -310,6 +310,6 @@ it("Button primary uses brand-600", () => { /* className contains "bg-brand-600"
 
 ## Done when
 - `cd apps/api && uv run pytest -q`: all green.
-- `cd apps/web && npm test && npm run typecheck && npx playwright test`: all green.
+- `cd apps/web && bun run test && bun run typecheck && bunx playwright test`: all green.
 - `bash scripts/smoke-compose.sh` and `bash scripts/smoke-allinone.sh` print `SMOKE OK`.
 - `grep -rn "dark:" apps/web/app apps/web/components` and `find . -name ".env*" -not -path "*/node_modules/*"` are both empty.
