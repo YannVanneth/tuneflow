@@ -72,6 +72,8 @@ def training_args(spec: JobSpec, out_dir: Path) -> dict[str, Any]:
     if train.save_every_steps is not None:
         args["save_strategy"] = "steps"
         args["save_steps"] = train.save_every_steps
+        # Keep only the newest checkpoints: each one is a full copy that fills the disk.
+        args["save_total_limit"] = 2
     smoke_steps = os.environ.get(SMOKE_MAX_STEPS_ENV)
     if smoke_steps:
         args["max_steps"] = int(smoke_steps)
