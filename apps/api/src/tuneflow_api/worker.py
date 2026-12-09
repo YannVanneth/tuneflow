@@ -1,14 +1,26 @@
 """Background worker (arq). Run with: arq tuneflow_api.worker.WorkerSettings
 
-M1 only proves the worker is alive: a cron heartbeat that logs. Training jobs,
-GPU teardown and orphan sweeps arrive in later milestones."""
+Jobs: start_run, cancel_run, teardown_run (queued by the API). Crons: watchdog every minute and the
+orphan sweep every 5 minutes; together they guarantee every rented GPU is shut down (runs/lifecycle.py).
+The job context carries a session factory, the instance keys and a Vast client factory; tests put a
+FakeVast factory in it.
+"""
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from arq import cron
 from arq.connections import RedisSettings
 
+from tuneflow_api.connection_tests import resolve_public_url
 from tuneflow_api.core import config
+from tuneflow_api.core.instance_key import load_or_create_instance_keys
+from tuneflow_api.db import Base, make_session_factory
+from tuneflow_api.models import Run
+from tuneflow_api.providers.vast.factory import get_vast_client
+from tuneflow_api.runs import lifecycle
+from tuneflow_api.settings_service import SettingsService
 
 log = logging.getLogger(__name__)
 
@@ -18,8 +30,16 @@ async def startup(ctx: dict) -> None:
     if not log.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s"))
-        log.addHandler(handler)
-        log.setLevel(logging.INFO)
+        for name in ("tuneflow_api.worker", "tuneflow_api.runs.lifecycle"):
+            logging.getLogger(name).addHandler(handler)
+            logging.getLogger(name).setLevel(logging.INFO)
+    if "session_factory" not in ctx:
+        ctx["session_factory"] = make_session_factory(config.DEFAULT_DATABASE_URL)
+        from tuneflow_api import models  # noqa: F401  (register tables)
+
+        Base.metadata.create_all(ctx["session_factory"].kw["bind"])
+    ctx.setdefault("keys", load_or_create_instance_keys(config.DEFAULT_DATA_DIR))
+    ctx.setdefault("vast_factory", get_vast_client)
     log.info("worker started")
 
 
@@ -27,8 +47,85 @@ async def heartbeat(ctx: dict) -> None:
     log.info("worker heartbeat")
 
 
+@asynccontextmanager
+async def _session(ctx: dict):
+    db = ctx["session_factory"]()
+    try:
+        yield db, SettingsService(db, ctx["keys"])
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def _vast(ctx: dict, settings: SettingsService):
+    """The Vast client for the saved key, or None when Vast is not connected."""
+    key = settings.get("vast.api_key")
+    if not key:
+        yield None
+        return
+    client = ctx["vast_factory"](key)
+    try:
+        yield client
+    finally:
+        close = getattr(client, "aclose", None)
+        if close is not None:
+            await close()
+
+
+async def start_run(ctx: dict, run_id: str) -> None:
+    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+        run = db.get(Run, run_id)
+        if run is None or run.status != "queued":
+            return
+        if vast is None:
+            lifecycle.finalize(db, run, "failed", "vast_not_connected")
+            return
+        public_url = await asyncio.to_thread(resolve_public_url, settings.get_group("public_url"))
+        if not public_url:
+            lifecycle.finalize(db, run, "failed", "download_failed",
+                               "no public address: set one in Settings or start the built-in tunnel")
+            return
+        await lifecycle.start_run(
+            db, vast, run_id,
+            public_url=public_url,
+            image=settings.get("defaults.runner_image"),
+            hmac_key=ctx["keys"].hmac_key,
+            team_cap_usd=float(settings.get("defaults.run_max_spend_usd")),
+            hf_token=settings.get("huggingface.fallback_token"),
+            gguf_quant=settings.get("defaults.gguf_quant"),
+        )
+
+
+async def cancel_run(ctx: dict, run_id: str) -> None:
+    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+        if vast is not None:
+            await lifecycle.cancel_run(db, vast, run_id)
+
+
+async def teardown_run(ctx: dict, run_id: str) -> None:
+    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+        if vast is not None:
+            await lifecycle.finish_run(db, vast, run_id)
+
+
+async def watchdog(ctx: dict) -> None:
+    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+        if vast is not None:
+            await lifecycle.watchdog(db, vast)
+
+
+async def orphan_sweep(ctx: dict) -> None:
+    async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
+        if vast is not None:
+            await lifecycle.orphan_sweep(db, vast)
+
+
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(config.DEFAULT_REDIS_URL)
-    functions = ()
-    cron_jobs = (cron(heartbeat, second=0),)  # once a minute
+    functions = (start_run, cancel_run, teardown_run)
+    cron_jobs = (
+        cron(heartbeat, second=0),  # once a minute
+        cron(watchdog, second=30, run_at_startup=True),  # once a minute
+        cron(orphan_sweep, minute=set(range(0, 60, 5)), second=15, run_at_startup=True),
+    )
     on_startup = startup
