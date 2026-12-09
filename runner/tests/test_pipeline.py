@@ -172,3 +172,18 @@ def test_hf_hub_errors_map_by_class_name():
 
     assert classify(GatedRepoError("401")) == "model_access_denied"
     assert classify(RepositoryNotFoundError("404")) == "model_not_found"
+
+
+def test_host_memory_error_is_unknown_not_out_of_memory(stages, tmp_path):
+    """MemoryError is host RAM, not GPU memory: "use a bigger GPU" would be wrong advice."""
+
+    def boom(ctx):
+        raise MemoryError
+
+    stages.register_stage("load_and_train", boom)
+    ctx = make_ctx(tmp_path)
+    assert stages.run_pipeline(ctx) == 1
+    [(code, detail)] = ctx.reporter.failures()
+    assert code == "unknown"
+    assert "host memory" in detail
+    assert classify(MemoryError("out of memory")) == "unknown"

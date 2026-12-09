@@ -34,13 +34,20 @@ def _classify_one(exc: BaseException) -> FailureCode | None:
         return exc.code
     if isinstance(exc, KeyboardInterrupt):
         return "cancelled"
-    if isinstance(exc, MemoryError) or "out of memory" in str(exc).lower():
+    if isinstance(exc, MemoryError):
+        # Host RAM, not GPU memory: "use a bigger GPU" would be the wrong advice.
+        return "unknown"
+    if "out of memory" in str(exc).lower():
         return "out_of_memory"
     names = {cls.__name__ for cls in type(exc).__mro__}
     for name, code in _BY_CLASS_NAME:
         if name in names:
             return code
     return None
+
+
+def is_host_memory_error(exc: BaseException) -> bool:
+    return any(isinstance(link, MemoryError) for link in _chain(exc))
 
 
 def classify(exc: BaseException) -> FailureCode:

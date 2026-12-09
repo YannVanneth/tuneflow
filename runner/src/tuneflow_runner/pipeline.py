@@ -11,7 +11,7 @@ from __future__ import annotations
 import traceback
 from collections.abc import Callable
 
-from tuneflow_runner.failures import classify, exit_code
+from tuneflow_runner.failures import classify, exit_code, is_host_memory_error
 from tuneflow_runner.interfaces import STAGES as STAGE_NAMES
 from tuneflow_runner.interfaces import RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
@@ -94,6 +94,8 @@ def _fail(ctx: RunContext, stage: str, exc: BaseException) -> int:
         detail = f"{stage}: {exc.detail}"
     else:
         detail = f"{stage}: {type(exc).__name__}: {exc}"
+    if code == "unknown" and is_host_memory_error(exc):
+        detail = f"{stage}: host memory ran out ({type(exc).__name__}: {exc})"
     # The reporter redacts secrets from both the traceback and the detail.
     ctx.reporter.log("".join(traceback.format_exception(exc)).rstrip(), level="error")
     ctx.reporter.failure(code, detail)
