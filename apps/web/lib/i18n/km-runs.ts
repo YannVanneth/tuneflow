@@ -99,4 +99,13 @@ export const KM_RUNS: Record<string, string> = {
   "The before/after answers could not be made.": "មិនអាចបង្កើតចម្លើយមុន/ក្រោយបានទេ។",
   "One extra part could not be made.": "មិនអាចបង្កើតផ្នែកបន្ថែមមួយបានទេ។",
   "Reconnecting…": "កំពុងភ្ជាប់ឡើងវិញ…",
+
+  // A training started from a project (M5), and what Autopilot chose (under "Show technical details")
+  "Started from project": "បានចាប់ផ្ដើមពីគម្រោង",
+  "What Autopilot chose": "អ្វីដែលអូតូផៃឡុតបានជ្រើសរើស",
+  Method: "វិធីសាស្ត្រ",
+  Passes: "ចំនួនជុំ",
+  Rank: "Rank",
+  "Sequence length": "ប្រវែងលំដាប់",
+  "Changed to fit your budget:": "បានប្ដូរដើម្បីឱ្យសមនឹងថវិការបស់អ្នក៖",
 };

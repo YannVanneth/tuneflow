@@ -9,13 +9,14 @@ import {
   IconExternalLink, IconInfoCircle, IconPlayerStop, IconRefresh, IconWifiOff,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import Link from "next/link";
 import { useState } from "react";
 import { Button, Card, Modal, PAGE, Progress, Spinner, SubHead } from "@/components/kit";
 import { RomduolCorner } from "@/components/romduol";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import type { RunDetail, RunEventOut } from "@/lib/runs-types";
+import type { Decision, RunDetail, RunEventOut } from "@/lib/runs-types";
 import { useSession } from "@/lib/session";
 import { LinkButton, SpendMeter, StatusBadge } from "./bits";
 import { etaInWords, fileSize, isFinal, money } from "./format";
@@ -232,6 +233,42 @@ export function eventLine(e: RunEventOut): { text: string; tone: "info" | "warn"
   }
 }
 
+/** What Autopilot chose for this training (its stored decision), for people who know the technical side. */
+function AutopilotChoices({ decision }: { decision: Decision }) {
+  const { t, num } = useI18n();
+  const facts: [string, string][] = [
+    ["Model", decision.model_id], ["Method", decision.method], ["Passes", num(decision.epochs)],
+    ["Learning rate", String(decision.learning_rate)], ["Rank", num(decision.lora_r)],
+    ["Sequence length", num(decision.max_seq_len)],
+  ];
+  return (
+    <section aria-label={t("What Autopilot chose")} className="flex flex-col gap-2">
+      <SubHead>{t("What Autopilot chose")}</SubHead>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+        {facts.map(([k, v]) => (
+          <div key={k} className="flex min-w-0 flex-col">
+            <dt className="text-neutral-500">{t(k)}</dt>
+            <dd className="truncate font-mono text-neutral-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {decision.explanations.length > 0 && (
+        <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-neutral-600">
+          {decision.explanations.map((e) => <li key={e}>{t(e)}</li>)}
+        </ul>
+      )}
+      {decision.stepped_down.length > 0 && (
+        <>
+          <p className="text-xs font-semibold text-neutral-700">{t("Changed to fit your budget:")}</p>
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-neutral-600">
+            {decision.stepped_down.map((e) => <li key={e}>{t(e)}</li>)}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 function TechnicalDetails({ run, events, isAdmin }: { run: RunDetail; events: RunEventOut[]; isAdmin: boolean }) {
   const { t, lang } = useI18n();
   const still = useReducedMotion();
@@ -261,6 +298,7 @@ function TechnicalDetails({ run, events, isAdmin }: { run: RunDetail; events: Ru
                   </div>
                 ))}
               </dl>
+              {run.decision && <AutopilotChoices decision={run.decision} />}
               <SubHead>{t("Learning curve")}</SubHead>
               <LossChart metrics={run.metrics} />
               {isAdmin && run.failure?.detail && (
@@ -325,6 +363,14 @@ export function RunView({ id }: { id: string }) {
           <StatusBadge status={run.status} />
         </div>
         <p className="text-sm text-neutral-500">{subtitle}</p>
+        {run.project_id && run.project_name && (
+          <p className="text-sm text-neutral-600">
+            {t("Started from project")}{" "}
+            <Link href={`/projects/${run.project_id}`} className="font-semibold text-brand-700 underline-offset-2 hover:underline">
+              {run.project_name}
+            </Link>
+          </p>
+        )}
         <DemoBanner on={limits?.demo_gpu} />
         {error && (
           <p role="status" className="flex items-center gap-2 text-xs text-amber-700">
