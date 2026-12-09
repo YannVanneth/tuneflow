@@ -138,3 +138,62 @@ export interface CheckResult {
 export interface StartRequest {
   seen_usd_high: number;
 }
+
+// AI helper: people describe what they want; the AI proposes edits ("ops"). Nothing is saved or started by it:
+// Apply PUTs graph_after (and the name of a rename_project op); Undo throws it away.
+export type AssistantRole = "user" | "assistant";
+
+export interface AssistantMessage {
+  role: AssistantRole;
+  content: string; // at most 4000 characters
+}
+
+export interface AddStepOp {
+  op: "add_step";
+  type: NodeTypeId;
+  after: string | null; // placed after this step (or last) and connected
+  config: Record<string, unknown>;
+}
+
+export interface RemoveStepOp {
+  op: "remove_step";
+  node_id: string;
+}
+
+export interface SetConfigOp {
+  op: "set_config";
+  node_id: string;
+  config: Record<string, unknown>; // merged into the step's config; null = Auto
+}
+
+export interface RenameProjectOp {
+  op: "rename_project";
+  name: string;
+}
+
+export type GraphOp = AddStepOp | RemoveStepOp | SetConfigOp | RenameProjectOp;
+
+export interface AssistantRequest {
+  messages: AssistantMessage[]; // at most 30; the last one is the person's
+  graph: Graph; // the canvas as it is now, unsaved edits included
+}
+
+export interface AssistantReply {
+  reply: string;
+  ops: GraphOp[];
+  graph_after: Graph | null; // null when ops is empty
+  problems: Problem[];
+  cost_usd: number;
+}
+
+export interface DraftRequest {
+  description: string; // 3 to 2000 characters
+}
+
+export interface DraftReply {
+  reply: string;
+  template_id: TemplateId;
+  name: string;
+  graph: Graph;
+  cost_usd: number;
+}
