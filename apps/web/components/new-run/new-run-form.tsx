@@ -5,21 +5,19 @@
 
 import { IconBolt, IconBrain, IconCpu, IconFeather, IconRocket, IconScale, IconTarget } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Field, Input, Modal, Spinner } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
-import type { Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
-import { SessionCtx } from "@/lib/session";
-import type { SettingsResponse } from "@/lib/types";
+import type { Effort, Estimate, ModelCard, NewRun, RunDetail, RunLimits } from "@/lib/runs-types";
 import { formatDuration, formatUsd } from "./cost";
 import { CostBar } from "./cost-bar";
 import { ChoiceCard, FileDrop, type FileState, Step } from "./parts";
 import { uploadDataset } from "./upload";
 
-/** Shipped default of "the most one training may spend" (settings defaults.run_max_spend_usd), for members, who
- *  can't read the team settings. The API still enforces the real team limit when the run is started. */
+/** Shown until GET /api/runs/limits answers: the shipped default of "the most one training may spend". The API
+ *  still enforces the real team limit when the run is started. */
 const FALLBACK_RUN_LIMIT = 5;
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 const ESTIMATE_DELAY_MS = 400;
@@ -37,8 +35,6 @@ type ModelEstimate = { estimate?: Estimate; error?: string };
 export function NewRunForm() {
   const { t, num } = useI18n();
   const router = useRouter();
-  const session = useContext(SessionCtx);
-  const isAdmin = session?.user.role === "admin";
   const usd = (n: number) => formatUsd(n, num);
 
   const [models, setModels] = useState<ModelCard[] | null>(null);
@@ -63,14 +59,18 @@ export function NewRunForm() {
       .catch((e) => setModelsError(e instanceof ApiError ? e.message : t("Something went wrong. Please try again.")));
   }, [t]);
 
-  // The team's limit for one training is admin-only settings; members start from the shipped default.
+  // The team's limit for one training and the budget left, for everyone (members can't read the settings).
+  // The default never goes above what is left this month, so a fresh form never starts over budget.
   useEffect(() => {
-    if (!isAdmin) return;
-    api<SettingsResponse>("/api/settings").then((s) => {
-      const v = Number(s.groups.defaults?.run_max_spend_usd);
-      if (Number.isFinite(v) && v > 0) { setTeamLimit(v); setMaxSpend(String(v)); }
+    api<RunLimits>("/api/runs/limits").then((l) => {
+      const team = Number(l.run_max_spend_usd);
+      if (!Number.isFinite(team) || team <= 0) return;
+      setTeamLimit(team);
+      const left = Number(l.remaining_budget_usd);
+      const start = Number.isFinite(left) && left > 0 ? Math.min(team, left) : team;
+      setMaxSpend(String(Math.floor(start * 100) / 100));
     }).catch(() => {});
-  }, [isAdmin]);
+  }, []);
 
   const datasetId = file.kind === "ready" ? file.dataset.id : null;
 

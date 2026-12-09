@@ -46,6 +46,12 @@ export interface Estimate {
   fits_monthly_budget: boolean;
 }
 
+/** GET /api/runs/limits: what a new training must fit, readable by everyone signed in. */
+export interface RunLimits {
+  run_max_spend_usd: number;
+  remaining_budget_usd: number;
+}
+
 export interface NewRun {
   name: string;
   dataset_id: string;
