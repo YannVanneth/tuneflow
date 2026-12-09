@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "What is the capital of Cambodia?"}, {"role": "assistant", "content": "Phnom Penh."}]}
+{"messages": [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Say hi."}, {"role": "assistant", "content": "Hi!"}]}
+{"messages": [{"role": "user", "content": "2 + 2?"}, {"role": "assistant", "content": "4"}]}
+{"messages": [{"role": "user", "content": "Colour of the sky?"}, {"role": "assistant", "content": "Blue."}]}
