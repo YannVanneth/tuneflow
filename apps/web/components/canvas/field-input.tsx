@@ -4,7 +4,7 @@
 
 import { IconCheck, IconFileUpload, IconSparkles, IconWand } from "@tabler/icons-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { Spinner, Switch, inputClass } from "@/components/kit";
 import { uploadDataset } from "@/components/new-run/upload";
 import { api, ApiError } from "@/lib/api";
@@ -14,6 +14,9 @@ import { useI18n } from "@/lib/i18n";
 import type { DatasetOut, ModelCard } from "@/lib/runs-types";
 import type { NodeField } from "@/lib/workflow-types";
 import { autoValue, isAuto } from "./graph-ops";
+
+/** The project the canvas belongs to, so making examples from documents comes back to it. */
+export const ProjectIdCtx = createContext<string | null>(null);
 
 export type FieldInputProps = {
   field: NodeField;
@@ -256,7 +259,7 @@ function ModelField({ field, value, onChange, disabled, error }: FieldInputProps
 }
 
 function DatasetField({ field, value, onChange, disabled, error }: FieldInputProps) {
-  const { t, num } = useI18n();
+  const { t, num, lang } = useI18n();
   const name = useId();
   const labelId = useId();
   const uploadId = useId();
@@ -264,11 +267,15 @@ function DatasetField({ field, value, onChange, disabled, error }: FieldInputPro
   const [uploading, setUploading] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const selected = typeof value === "string" ? value : null;
+  const projectId = useContext(ProjectIdCtx);
+  const makeHref = projectId ? `/data/new?project=${encodeURIComponent(projectId)}` : "/data/new";
 
   useEffect(() => {
     let alive = true;
     api<DatasetOut[]>("/api/datasets")
-      .then((list) => alive && setFiles(Array.isArray(list) ? list : []))
+      // Newest first, so a file just made is at the top.
+      .then((list) => alive && setFiles(Array.isArray(list)
+        ? [...list].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")) : []))
       .catch(() => alive && setFiles([]));
     return () => { alive = false; };
   }, []);
@@ -306,21 +313,28 @@ function DatasetField({ field, value, onChange, disabled, error }: FieldInputPro
         {files?.length === 0 && <span className="px-1 text-xs text-neutral-500">{t("You don't have a training file yet.")}</span>}
         {files?.map((f) => (
           <ChoiceCard key={f.id} name={name} checked={selected === f.id} disabled={disabled} onSelect={() => onChange(f.id)}
-            title={f.filename} hint={t("{n} examples", { n: num(f.n_examples.toLocaleString("en-US")) })} />
+            title={f.filename} hint={[
+              t("{n} examples", { n: num(f.n_examples.toLocaleString("en-US")) }),
+              f.created_at ? t("Made {date}", { date: new Date(f.created_at).toLocaleDateString(lang === "km" ? "km-KH" : "en-US", { day: "numeric", month: "short", year: "numeric" }) }) : null,
+            ].filter(Boolean).join(" · ")} />
         ))}
       </div>
       {!disabled && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <label htmlFor={uploadId} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold hover:bg-neutral-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand-500">
+        <div className="flex flex-col gap-2 pt-1">
+          <Link href={makeHref}
+            className="flex items-center gap-3 rounded-xl border border-brand-200 bg-brand-50/70 px-3 py-2.5 text-left transition hover:border-brand-400 hover:bg-brand-50">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-white shadow-sm shadow-brand-900/30"><IconWand className="size-5" aria-hidden /></span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-[13px] font-semibold text-brand-800">{t("Make examples from my documents (PDF, Word, Excel…)")}</span>
+              <span className="text-xs text-neutral-600">{t("We read your files and write the training examples for you.")}</span>
+            </span>
+          </Link>
+          <label htmlFor={uploadId} className="inline-flex h-8 cursor-pointer items-center gap-1.5 self-start rounded-lg px-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand-500">
             {uploading != null ? <Spinner className="size-3" /> : <IconFileUpload className="size-4" aria-hidden />}
-            {uploading != null ? t("Uploading… {pct}%", { pct: num(Math.round(uploading * 100)) }) : t("Upload a file")}
+            {uploading != null ? t("Uploading… {pct}%", { pct: num(Math.round(uploading * 100)) }) : t("Upload ready-made examples (.jsonl)")}
             <input id={uploadId} type="file" accept=".jsonl" className="sr-only" disabled={uploading != null}
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
           </label>
-          <Link href="/data/new" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-brand-700 hover:bg-brand-50">
-            <IconWand className="size-4" aria-hidden />
-            {t("Make one from my documents")}
-          </Link>
         </div>
       )}
       {uploadError && <span role="alert" className="text-xs font-medium text-red-600">{t(uploadError)}</span>}

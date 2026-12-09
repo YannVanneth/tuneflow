@@ -1,29 +1,69 @@
 "use client";
 
-// One project: its name, the canvas, the price and Start. Every edit is saved by itself a moment later (PUT) and
+// One project, edge to edge: a slim top bar (back, the name, Saved, the price and Start, Ask AI) over the canvas,
+// with the AI helper docked on the right when it is open. Every edit is saved by itself a moment later (PUT) and
 // the unsaved graph is checked again (POST check) so the price follows what is on screen. Only the newest check
 // counts: answers to older ones are dropped. Unsaved edits are sent when the tab closes or the page is left.
+// Coming back from making a training file (?dataset=<id>) puts that file in the data step.
 
-import { IconAlertCircle } from "@tabler/icons-react";
+import { IconAlertCircle, IconSparkles } from "@tabler/icons-react";
+import { AnimatePresence } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { insertStep, setConfig } from "@/components/canvas/graph-ops";
+import { useNarrow } from "@/components/canvas/use-narrow";
 import { WorkflowEditor } from "@/components/canvas/workflow-editor";
-import { Card, Spinner } from "@/components/kit";
+import { Button, Card, Spinner, useToast } from "@/components/kit";
 import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import type { RunSummary } from "@/lib/runs-types";
-import type { CheckResult, Graph, NodeType, Problem, WorkflowOut } from "@/lib/workflow-types";
+import type { DatasetOut, RunSummary } from "@/lib/runs-types";
+import type { AssistantReply, CheckResult, Graph, NodeType, Problem, WorkflowOut } from "@/lib/workflow-types";
+import { AssistantPanel, type ChatItem } from "./assistant-panel";
 import { canStart, CostBar } from "./cost-bar";
 import { ProjectHeader, type SaveState } from "./project-header";
 import { StartDialog } from "./start-dialog";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
+/**
+ * On wide screens the editor fills the window from wherever it starts (a notice may sit above it) to the bottom, so
+ * the page itself never scrolls. Narrow screens keep their natural height and scroll as usual.
+ */
+function useFillWindow(ref: React.RefObject<HTMLElement | null>, active: boolean, narrow: boolean) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    const fit = () => {
+      if (narrow) { el.style.height = ""; return; }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.height = `${Math.max(420, window.innerHeight - top)}px`;
+    };
+    fit();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    if (el.parentElement) watch?.observe(el.parentElement);
+    window.addEventListener("resize", fit);
+    return () => { watch?.disconnect(); window.removeEventListener("resize", fit); };
+  }, [ref, active, narrow]);
+}
+
+/** Puts training file `datasetId` in the graph's data step (adding the step if there is none). */
+function withDataset(graph: Graph, datasetId: string, nodeTypes: NodeType[]): Graph {
+  let g = graph;
+  if (!g.nodes.some((n) => n.type === "data")) g = insertStep(g, "data", nodeTypes).graph;
+  const data = g.nodes.find((n) => n.type === "data")!;
+  return setConfig(g, data.id, { dataset_id: datasetId });
+}
+
+export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600, datasetId = null }: {
   id: string; saveDelayMs?: number; checkDelayMs?: number;
+  /** A training file just made for this project (?dataset=<id>): put it in the data step. */
+  datasetId?: string | null;
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const { toast } = useToast();
+  const narrow = useNarrow();
   const [project, setProject] = useState<WorkflowOut | null>(null);
   const [nodeTypes, setNodeTypes] = useState<NodeType[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -37,6 +77,12 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ nodeId: string | null } | null>(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [chat, setChat] = useState<ChatItem[]>([]);
+  const [preview, setPreview] = useState<Graph | null>(null);
+  const datasetDone = useRef(false);
+  const frame = useRef<HTMLDivElement>(null);
+  useFillWindow(frame, !!graph, narrow);
 
   // The newest edit, whether it still needs saving, the timers, and counters that tell a stale answer apart.
   const latest = useRef<{ graph: Graph | null; name: string }>({ graph: null, name: "" });
@@ -152,6 +198,33 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
     scheduleSave();
   };
 
+  // Back from making a training file: use it, if it is one of this person's files, and tidy the address.
+  useEffect(() => {
+    if (!datasetId || !graph || !nodeTypes || datasetDone.current) return;
+    datasetDone.current = true;
+    (async () => {
+      const mine = await api<DatasetOut[]>("/api/datasets").catch(() => [] as DatasetOut[]);
+      if (alive.current && Array.isArray(mine) && mine.some((d) => d.id === datasetId)) {
+        onGraph(withDataset(latest.current.graph ?? graph, datasetId, nodeTypes));
+        toast(t("Training file added"), "ok");
+      }
+      router.replace(`/projects/${id}`);
+    })();
+  }, [datasetId, graph, nodeTypes]);
+
+  /** The AI helper's proposed changes, applied: on the canvas (saved like any edit), with Undo in a toast. */
+  const applyProposal = (reply: AssistantReply) => {
+    const before = latest.current.graph;
+    const oldName = latest.current.name;
+    if (reply.graph_after) onGraph(reply.graph_after);
+    const rename = reply.ops.find((op) => op.op === "rename_project");
+    if (rename) onName(rename.name);
+    toast(t("Changes applied"), "ok", {
+      label: t("Undo"),
+      run: () => { if (before) onGraph(before); if (rename) onName(oldName); },
+    });
+  };
+
   /** "Fix N things": open the step with the first problem (or the list, for a missing step) and bring it into view. */
   const showProblem = (p: Problem) => {
     setFocus({ nodeId: p.node_id });
@@ -187,9 +260,11 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
 
   if (loadError) {
     return (
-      <Card glow={false}>
-        <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><IconAlertCircle size={16} />{t(loadError)}</p>
-      </Card>
+      <div className="p-4 sm:p-6">
+        <Card glow={false}>
+          <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><IconAlertCircle size={16} />{t(loadError)}</p>
+        </Card>
+      </div>
     );
   }
   if (!project || !graph || !nodeTypes) {
@@ -198,13 +273,30 @@ export function ProjectView({ id, saveDelayMs = 800, checkDelayMs = 600 }: {
 
   const ready = canStart({ check, checking, error: checkError });
   return (
-    <div className="flex flex-col gap-4">
-      <ProjectHeader name={name} onName={onName} template={project.template_id} save={save} onRetrySave={() => void saveNow()} />
-      <div ref={editorBox} tabIndex={-1} className="min-h-[60vh] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm outline-none">
-        <WorkflowEditor graph={graph} nodeTypes={nodeTypes} check={check} onChange={onGraph} focus={focus} />
+    <div ref={frame} className="flex min-h-dvh flex-col md:min-h-0">
+      <header className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/90 px-2 py-2 backdrop-blur sm:px-3">
+        <ProjectHeader name={name} onName={onName} template={project.template_id} save={save} onRetrySave={() => void saveNow()} />
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
+          <Button variant={helperOpen ? "secondary" : "ghost"} aria-pressed={helperOpen} onClick={() => setHelperOpen((o) => !o)}
+            className={cn(helperOpen && "border-brand-300 bg-brand-50 text-brand-700")}>
+            <IconSparkles className="text-brand-600" />{t("Ask AI")}
+          </Button>
+          <CostBar check={check} checking={checking} error={checkError} onRetry={() => void runCheck(latest.current.graph)}
+            onStart={() => { setStartError(null); setConfirm(true); }} onShowProblem={showProblem} />
+        </div>
+      </header>
+      <div className="relative flex min-h-0 flex-1">
+        <div ref={editorBox} tabIndex={-1} className="relative min-w-0 flex-1 outline-none">
+          <WorkflowEditor graph={graph} nodeTypes={nodeTypes} check={check} onChange={onGraph} focus={focus}
+            preview={preview ? { graph: preview } : null} projectId={id} />
+        </div>
+        <AnimatePresence>
+          {helperOpen && (
+            <AssistantPanel projectId={id} graph={graph} nodeTypes={nodeTypes} items={chat} setItems={setChat}
+              onPreview={setPreview} onApply={applyProposal} onClose={() => setHelperOpen(false)} fullScreen={narrow} />
+          )}
+        </AnimatePresence>
       </div>
-      <CostBar check={check} checking={checking} error={checkError} onRetry={() => void runCheck(latest.current.graph)}
-        onStart={() => { setStartError(null); setConfirm(true); }} onShowProblem={showProblem} />
       <StartDialog open={confirm} onClose={() => setConfirm(false)} estimate={check?.estimate ?? null}
         ready={ready} graph={graph} nodeTypes={nodeTypes}
         starting={starting} error={startError} onConfirm={() => void start()} />
