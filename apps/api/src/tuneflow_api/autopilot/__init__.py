@@ -1,9 +1,8 @@
 """Autopilot: a deterministic rules engine that picks the model, method and training settings from the goal, the
 data and the budget, and explains every choice in one plain sentence (M5).
 
-`decide()` below is the REFERENCE version (the same simple rules M3 used), kept so other code can be written against
-the contract. Task 2 of the M5 plan replaces its body with the real rules and golden tests; the signature, the input
-and the output shapes stay as they are.
+`decide()` is used by the estimate, by run creation and by the project canvas check, so the price people see is
+the price of what runs. Its rules are in rules.py.
 """
 
 from collections.abc import Callable
@@ -68,19 +67,8 @@ Fits = Callable[[Decision], bool]
 
 
 def decide(inp: AutopilotInput, fits: Fits | None = None) -> Decision:
-    """The model, method and settings for this input. Same input (and same `fits` answers) -> same decision."""
-    a = inp.advanced
-    model_id = inp.model_id if inp.model_id != AUTO else "llama-3.2-3b"
-    epochs = {"quick": 1.0, "standard": 3.0 if inp.data.n_examples < 2000 else 1.0, "thorough": 3.0}[inp.effort]
-    return Decision(
-        model_id=model_id,
-        method=a.method or "qlora",
-        objective="dpo" if inp.style == "preference" or inp.data.format == "preference" else "sft",
-        epochs=a.epochs or epochs,
-        max_seq_len=a.max_seq_len or 2048,
-        lora_r=a.lora_rank or 16,
-        learning_rate=a.learning_rate or 2e-4,
-        batch_size=2,
-        grad_accum=4,
-        explanations=[],
-    )
+    """The model, method and settings for this input. Same input (and same `fits` answers) -> same decision.
+    The rules live in autopilot/rules.py; tests/test_autopilot_rules.py holds their golden cases."""
+    from tuneflow_api.autopilot import rules
+
+    return rules.decide(inp, fits)
