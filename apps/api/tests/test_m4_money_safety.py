@@ -452,3 +452,59 @@ def test_i6_more_like_this_reserves_its_longest_possible_answer(app, client, mem
     r = client.post(f"/api/builds/{bid}/examples/more", json={"example_id": ex, "n": 1})
     assert r.status_code == 400 and r.json()["detail"] == BUILD_ERRORS["over_monthly_budget"]
     assert fake.requests == []
+
+
+# --- I8: each way the AI provider fails gets its own plain sentence ---------------------------------------
+
+
+class FailsWith(FakeLlm):
+    def __init__(self, err):
+        super().__init__(demo_responder)
+        self.err = err
+
+    async def generate_json(self, *, system, user, schema, max_tokens=8000):
+        self.requests.append({"user": user})
+        raise self.err
+
+
+@pytest.mark.parametrize(("code", "expected"), [("bad_request", "llm_bad_model"), ("unavailable", "llm_unreachable")])
+def test_i8_provider_errors_get_their_own_plain_sentence(app, client, member, code, expected):
+    from tuneflow_api.builds import generate
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+    from tuneflow_api.llm.types import LlmError
+
+    plan = ready_to_generate(app, member)
+    asyncio.run(generate.run_build(app.state.session_factory, "bld_test", FailsWith(LlmError(code, "x")), plan))
+    db = session(app)
+    b = db.get(DatasetBuild, "bld_test")
+    assert b.status == "failed" and b.error_code == expected
+    db.close()
+    assert "Try again; nothing more will be charged" not in BUILD_ERRORS[expected]
+
+
+@pytest.mark.parametrize(("code", "status", "expected"),
+                         [("bad_request", 400, "llm_bad_model"), ("unavailable", 503, "llm_unreachable")])
+def test_i8_more_like_this_says_which_provider_error(app, client, member, fake, code, status, expected):
+    from tuneflow_api.builds.errors import BUILD_ERRORS
+    from tuneflow_api.llm.types import LlmError
+
+    bid = build_for(app, member, status="reviewing")
+    db = session(app)
+    ex = add_examples(db, bid, 12)[0].id
+    db.close()
+    fake.fail_next(LlmError(code, "x"))
+    r = client.post(f"/api/builds/{bid}/examples/more", json={"example_id": ex})
+    assert r.status_code == status and r.json()["detail"] == BUILD_ERRORS[expected]
+
+
+def test_i8_stopping_at_its_own_price_cap_is_not_called_over_budget(app, client, member):
+    from tuneflow_api.builds import generate
+
+    plan = ready_to_generate(app, member)
+    plan.cap_usd = 0.0000001  # its own cap, with plenty of monthly budget left
+    llm = FakeLlm(demo_responder)
+    asyncio.run(generate.run_build(app.state.session_factory, "bld_test", llm, plan))
+    db = session(app)
+    b = db.get(DatasetBuild, "bld_test")
+    assert llm.requests == [] and b.status == "failed" and b.error_code == "price_cap_reached"
+    db.close()

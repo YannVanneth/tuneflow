@@ -48,7 +48,8 @@ MIN_EXAMPLES = 10
 MAX_TEST = 20
 TEST_SHARE = 0.05
 STOP_ALL = frozenset({"auth", "bad_request", "rate_limited", "unavailable"})
-ERROR_CODES = {"auth": "llm_key_invalid", "rate_limited": "llm_rate_limited", "refused": "llm_refused"}
+ERROR_CODES = {"auth": "llm_key_invalid", "rate_limited": "llm_rate_limited", "refused": "llm_refused",
+               "bad_request": "llm_bad_model", "unavailable": "llm_unreachable"}
 MAX_DETAIL = 2000
 
 
@@ -272,18 +273,18 @@ async def _run(db: Session, build_id: str, llm: LlmClient, plan: GenPlan) -> Non
         return
     if not _still_generating(db, build_id):  # already ended by the stuck-build cron
         return
-    _finish(db, b, st)
+    _finish(db, b, st, plan)
 
 
-def _finish(db: Session, b: DatasetBuild, st: _State) -> None:
+def _finish(db: Session, b: DatasetBuild, st: _State, plan: GenPlan) -> None:
     details = "; ".join(str(p) for p in st.problems)
     if st.budget_stopped:
         details = ("stopped at the spending cap; " + details).rstrip("; ")
     stopping = next((p for p in st.problems if p.code in STOP_ALL), None)
     if stopping is not None:
         code = build_error_code(stopping)
-    elif st.budget_stopped:
-        code = "over_monthly_budget"
+    elif st.budget_stopped:  # the monthly budget left, or (usually) the price shown before starting
+        code = "over_monthly_budget" if plan.cap_is_budget else "price_cap_reached"
     elif st.problems:
         code = build_error_code(st.problems[0])
     else:

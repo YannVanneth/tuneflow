@@ -61,17 +61,19 @@ class GenPlan:
     cap_usd: float
     call_high_usd: dict[int, float] = field(default_factory=dict)
     max_tokens: int = 8000
+    cap_is_budget: bool = False  # the cap is the monthly budget left, not the price shown
 
     def to_dict(self) -> dict:
         return {"per_chunk": self.per_chunk, "chunk_ids": self.chunk_ids, "cap_usd": self.cap_usd,
-                "call_high_usd": {str(k): v for k, v in self.call_high_usd.items()}, "max_tokens": self.max_tokens}
+                "call_high_usd": {str(k): v for k, v in self.call_high_usd.items()}, "max_tokens": self.max_tokens,
+                "cap_is_budget": self.cap_is_budget}
 
     @classmethod
     def from_dict(cls, d: dict) -> GenPlan:
         return cls(per_chunk=int(d["per_chunk"]), chunk_ids=[int(c) for c in d["chunk_ids"]],
                    cap_usd=float(d["cap_usd"]),
                    call_high_usd={int(k): float(v) for k, v in (d.get("call_high_usd") or {}).items()},
-                   max_tokens=int(d.get("max_tokens", 8000)))
+                   max_tokens=int(d.get("max_tokens", 8000)), cap_is_budget=bool(d.get("cap_is_budget", False)))
 
 
 def pick_chunks(chunk_ids: list[int], n: int) -> list[int]:
@@ -149,5 +151,5 @@ def make_estimate(db: Session, build: DatasetBuild, user: User, settings: Settin
         remaining_budget_usd=left, fits_monthly_budget=fits,
     )
     plan = GenPlan(per_chunk=per_chunk, chunk_ids=used, cap_usd=min(usd_high, left),
-                   call_high_usd=highs, max_tokens=max_tokens)
+                   call_high_usd=highs, max_tokens=max_tokens, cap_is_budget=left < usd_high)
     return est, plan

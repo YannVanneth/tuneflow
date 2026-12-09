@@ -182,12 +182,18 @@ export const KM_BUILDS: Record<string, string> = {
   "The AI provider did not accept the saved key. Ask your admin to check it in Settings.":
     "អ្នកផ្តល់សេវា AI មិនទទួលយកសោដែលបានរក្សាទុកទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យវានៅក្នុងការកំណត់។",
   "The AI provider is busy right now. Try again in a few minutes.": "អ្នកផ្តល់សេវា AI រវល់ពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
+  "The AI provider did not accept the model name. Ask your admin to check the model in Settings.":
+    "អ្នកផ្តល់សេវា AI មិនទទួលយកឈ្មោះម៉ូដែលទេ។ សូមឱ្យអ្នកគ្រប់គ្រងពិនិត្យម៉ូដែលនៅក្នុងការកំណត់។",
+  "The AI provider can't be reached right now. Try again in a few minutes.":
+    "មិនអាចទាក់ទងអ្នកផ្តល់សេវា AI បានទេពេលនេះ។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេលពីរបីនាទី។",
   "The AI provider declined to write examples from some of this text.": "អ្នកផ្តល់សេវា AI បានបដិសេធមិនសរសេរឧទាហរណ៍ពីអត្ថបទមួយចំនួននេះ។",
   "Ask your admin to enter this AI model's price in Settings before making examples.":
     "សូមឱ្យអ្នកគ្រប់គ្រងបញ្ចូលតម្លៃរបស់ម៉ូដែល AI នេះនៅក្នុងការកំណត់ មុនពេលបង្កើតឧទាហរណ៍។",
   "Making these examples would go over your monthly budget. Ask your admin to raise it.":
     "ការបង្កើតឧទាហរណ៍ទាំងនេះនឹងលើសថវិកាប្រចាំខែរបស់អ្នក។ សូមឱ្យអ្នកគ្រប់គ្រងបង្កើនវា។",
   "Making examples stopped before it was finished. Try again.": "ការបង្កើតឧទាហរណ៍បានឈប់មុនពេលបញ្ចប់។ សូមព្យាយាមម្តងទៀត។",
+  "Making examples stopped at the price shown before enough examples were made. Try again with fewer examples.":
+    "ការបង្កើតឧទាហរណ៍បានឈប់នៅតម្លៃដែលបានបង្ហាញ មុនពេលបង្កើតឧទាហរណ៍បានគ្រប់គ្រាន់។ សូមព្យាយាមម្តងទៀតជាមួយឧទាហរណ៍តិចជាងនេះ។",
   "No examples could be made from these files. Try adding more files with more text.":
     "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
   "Something went wrong while making examples. Try again; nothing more will be charged.":

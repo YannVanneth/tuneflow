@@ -260,7 +260,8 @@ def delete_example(build_id: str, example_id: int, user: CurrentUser, db: DbSess
 MORE_ERRORS = {
     "auth": (400, "llm_key_invalid"),
     "rate_limited": (503, "llm_rate_limited"),
-    "unavailable": (503, "llm_rate_limited"),
+    "unavailable": (503, "llm_unreachable"),
+    "bad_request": (400, "llm_bad_model"),
     "refused": (400, "llm_refused"),
 }
 

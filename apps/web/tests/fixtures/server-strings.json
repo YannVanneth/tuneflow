@@ -10,10 +10,13 @@
     "Making examples needs an AI provider. Ask your admin to connect one in Settings.",
     "The AI provider did not accept the saved key. Ask your admin to check it in Settings.",
     "The AI provider is busy right now. Try again in a few minutes.",
+    "The AI provider did not accept the model name. Ask your admin to check the model in Settings.",
+    "The AI provider can't be reached right now. Try again in a few minutes.",
     "The AI provider declined to write examples from some of this text.",
     "Ask your admin to enter this AI model's price in Settings before making examples.",
     "Making these examples would go over your monthly budget. Ask your admin to raise it.",
     "Making examples stopped before it was finished. Try again.",
+    "Making examples stopped at the price shown before enough examples were made. Try again with fewer examples.",
     "No examples could be made from these files. Try adding more files with more text.",
     "Something went wrong while making examples. Try again; nothing more will be charged."
   ],
