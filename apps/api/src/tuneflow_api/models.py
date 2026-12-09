@@ -107,6 +107,15 @@ class RunCharge(Base):
     transfer_usd: Mapped[float] = mapped_column(Float, default=0.0)
 
 
+class HfRepo(Base):
+    """A Hugging Face repository this app claimed for one person (hf_repos.py): only they may save to it."""
+
+    __tablename__ = "hf_repos"
+    repo_id: Mapped[str] = mapped_column(String(200), primary_key=True)  # "owner/name", lower case
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class RunEvent(Base):
     """A runner event as received (packages/jobspec/events.schema.json), kept for the run page."""
 

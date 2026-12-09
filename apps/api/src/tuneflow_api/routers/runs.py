@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.core import config
 from tuneflow_api.estimator.catalog import get_model
+from tuneflow_api.hf_repos import RepoRefused, claim_repo
 from tuneflow_api.models import Dataset, Run, RunEvent, User
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.lifecycle import available_budget_usd, finalize
@@ -76,7 +77,8 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
     # charges nothing, so a demo may run without a destination.)
     if not body.hf_repo and not config.DEMO_GPU:
         raise HTTPException(400, NO_DESTINATION)
-    if body.hf_repo and not settings.get("huggingface.fallback_token"):
+    hf_token = settings.get("huggingface.fallback_token")
+    if body.hf_repo and not hf_token:
         raise HTTPException(400, HF_NOT_SET_UP)
     team_cap = float(settings.get("defaults.run_max_spend_usd"))
     if body.max_spend_usd > team_cap + 1e-9:
@@ -88,9 +90,16 @@ async def create_run(body: NewRun, user: CurrentUser, db: DbSession, settings: S
                                  f"{money(available)} of your monthly budget is free. Lower the spending limit "
                                  "or ask your admin to raise your budget.")
 
+    if body.hf_repo and not config.DEMO_GPU:  # a demo uploads nothing
+        # The team token reaches many repositories: never let one person overwrite someone else's.
+        try:
+            await claim_repo(db, user, body.hf_repo.strip(), hf_token)
+        except RepoRefused as exc:
+            raise HTTPException(400, str(exc)) from None
+
     run = Run(id="run_" + secrets.token_hex(8), user_id=user.id, name=body.name.strip() or "Training",
               dataset_id=dataset.id, model_id=body.model_id, effort=body.effort, status="queued",
-              cost_cap_usd=body.max_spend_usd, hf_repo=body.hf_repo or None)
+              cost_cap_usd=body.max_spend_usd, hf_repo=(body.hf_repo or "").strip() or None)
     db.add(run)
     db.commit()
     try:

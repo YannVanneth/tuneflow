@@ -662,3 +662,89 @@ def test_internet_charges_count_as_spent_once_the_machine_is_rented(lc):
     assert run.status == "booting"
     assert run.spent_usd == pytest.approx(transfer_usd(offer, get_model("llama-3.2-3b")), abs=0.01)
     assert run.spent_usd > 0
+
+
+# --- #6 a Hugging Face repo can only be written by the person this app made it for -----------------
+
+
+HF_MODEL = "https://huggingface.co/api/models/"
+NOT_MADE_HERE = "That Hugging Face repository already exists and was not made here. Pick a new name."
+
+
+@pytest.fixture()
+def hf(enqueued):
+    import respx
+
+    with respx.mock(assert_all_called=False) as router:
+        yield router
+
+
+def _hf_says(hf, repo, status):
+    import httpx
+
+    return hf.get(HF_MODEL + repo).mock(return_value=httpx.Response(status, json={"id": repo}))
+
+
+def _ready(client):
+    setup_admin(client)
+    connect_vast(client)
+    connect_hf(client)
+
+
+def test_new_hf_repo_is_allowed_and_checked_with_the_saved_token(client, hf):
+    route = _hf_says(hf, "team/new-bot", 404)
+    _ready(client)
+    r = new_run(client, hf_repo="team/new-bot")
+    assert r.status_code == 201, r.text
+    assert route.calls.last.request.headers["authorization"] == "Bearer hf_test_token"
+
+
+def test_existing_hf_repo_not_made_here_is_refused(client, hf, enqueued):
+    _hf_says(hf, "someone/famous-model", 200)
+    _ready(client)
+    r = new_run(client, hf_repo="someone/famous-model")
+    assert r.status_code == 400 and r.json()["detail"] == NOT_MADE_HERE
+    assert enqueued == []
+
+
+def test_same_person_can_save_to_their_repo_again_but_others_cannot(client, hf):
+    from tests.helpers_runs import add_member, login, login_admin
+
+    _ready(client)
+    add_member(client, "a@example.com", budget=20.0)
+    add_member(client, "b@example.com", budget=20.0)
+    login(client, "a@example.com")
+    _hf_says(hf, "team/a-bot", 404)
+    assert new_run(client, hf_repo="team/a-bot").status_code == 201
+    hf.routes.clear()
+    _hf_says(hf, "team/a-bot", 200)  # the first run created it
+    assert new_run(client, hf_repo="team/a-bot").status_code == 201
+    login(client, "b@example.com")
+    r = new_run(client, hf_repo="team/a-bot")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Someone else here already saves to that Hugging Face repository. Pick a new name."
+    login_admin(client)
+    assert new_run(client, hf_repo="team/a-bot").status_code == 400
+
+
+def test_a_name_another_person_claimed_is_refused_even_before_it_exists(client, hf):
+    from tests.helpers_runs import add_member, login
+
+    _hf_says(hf, "team/shared", 404)
+    _ready(client)
+    add_member(client, "a@example.com", budget=20.0)
+    assert new_run(client, hf_repo="team/shared").status_code == 201  # admin claims it
+    login(client, "a@example.com")
+    r = new_run(client, hf_repo="team/shared")
+    assert r.status_code == 400 and "Pick a new name" in r.json()["detail"]
+
+
+def test_hugging_face_unreachable_or_bad_name_is_plain(client, hf):
+    import httpx
+
+    hf.get(HF_MODEL + "team/bot").mock(side_effect=httpx.ConnectError("down"))
+    _ready(client)
+    r = new_run(client, hf_repo="team/bot")
+    assert r.status_code == 400 and "Hugging Face could not be reached" in r.json()["detail"]
+    r = new_run(client, hf_repo="not a repo name")
+    assert r.status_code == 400 and "owner/name" in r.json()["detail"]

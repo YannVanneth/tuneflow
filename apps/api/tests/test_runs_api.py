@@ -1,7 +1,9 @@
 import json
 from datetime import UTC, datetime
 
+import httpx
 import pytest
+import respx
 
 from tests.helpers_runs import (
     add_member,
@@ -25,7 +27,10 @@ def enqueued(app):
         jobs.append((function, run_id))
 
     app.dependency_overrides[get_enqueue] = lambda: fake_enqueue
-    yield jobs
+    # Hugging Face: every repository name is still free (hf_repos.py checks it before a run is accepted).
+    with respx.mock(assert_all_called=False) as hf:
+        hf.get(url__startswith="https://huggingface.co/api/models/").mock(return_value=httpx.Response(404))
+        yield jobs
     app.dependency_overrides.clear()
 
 
