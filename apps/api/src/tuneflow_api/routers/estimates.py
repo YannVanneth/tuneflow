@@ -7,14 +7,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from tuneflow_api.auth import CurrentUser, DbSession, Settings
 from tuneflow_api.core import config
 from tuneflow_api.estimator.catalog import MODELS
-from tuneflow_api.estimator.service import (  # noqa: F401 - re-exported for older imports
-    UNKNOWN_DATASET,
-    UNKNOWN_MODEL,
-    VAST_ERROR_CODES,
-    VAST_UNREACHABLE,
-    EstimateRefused,
-    estimate_for,
-)
+from tuneflow_api.estimator.service import EstimateRefused, estimate_for
 from tuneflow_api.providers.vast.demo import DemoVast
 from tuneflow_api.providers.vast.factory import get_vast_client
 from tuneflow_api.providers.vast.types import VastClient
@@ -22,7 +15,6 @@ from tuneflow_api.runs.schemas import Estimate, EstimateRequest, ModelCard
 from tuneflow_api.settings_service import SettingsService
 
 router = APIRouter(prefix="/api", tags=["estimates"])
-
 
 
 def vast_for(app: FastAPI, settings: SettingsService) -> VastClient | None:

@@ -70,6 +70,15 @@ def test_estimate_endpoint_returns_price(client, vast):
     assert vast.calls == ["search_offers"]  # only looked; nothing rented
 
 
+def test_estimate_refuses_a_spending_limit_of_zero_or_less(client, vast):
+    create_admin(client)
+    ds = add_dataset(client.app, admin_email(client))
+    for cap in (0, -1):
+        r = client.post("/api/runs/estimate", json={"dataset_id": ds, "model_id": "auto", "max_spend_usd": cap})
+        assert r.status_code == 422, r.text
+    assert vast.calls == []
+
+
 def test_estimate_endpoint_hides_other_peoples_datasets(client, vast):
     create_admin(client)
     ds = add_dataset(client.app, admin_email(client))

@@ -75,7 +75,7 @@ class RunChoices(BaseModel):
     compare: bool = True  # answer the test questions before and after, when the data has some
 
 class EstimateRequest(RunChoices):
-    max_spend_usd: float | None = None  # the cap the person set, so Autopilot can fit the budget; None = team limit
+    max_spend_usd: float | None = Field(default=None, gt=0)  # the cap the person set, so Autopilot can fit the budget; None = team limit
 
 class Estimate(BaseModel):
     gpu_name: str  # e.g. "RTX 4090"
