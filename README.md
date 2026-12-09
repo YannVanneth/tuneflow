@@ -98,6 +98,17 @@ bun run dev
 
 The two environment variables above are **development-only overrides**. A normal installation needs no environment variables or `.env` file: everything is configured in the browser.
 
+### Run with a single container
+
+If you only have Docker, one container can run everything: the database, the background worker, the API and the web app.
+
+```bash
+docker build -f docker/allinone.Dockerfile -t tuneflow/tuneflow .
+docker run -p 3000:3000 -v tuneflow-data:/data tuneflow/tuneflow
+```
+
+Then open `http://localhost:3000`. The first visit opens the setup wizard. Everything TuneFlow keeps, your database and the key that protects your saved passwords and API keys, lives in the one `tuneflow-data` volume. Back up that volume and you have backed up TuneFlow.
+
 ### Running tests
 
 ```bash

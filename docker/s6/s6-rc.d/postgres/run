@@ -1,0 +1,4 @@
+#!/bin/sh
+exec 2>&1
+exec s6-setuidgid postgres postgres -D /data/pg \
+  -c listen_addresses=127.0.0.1 -c unix_socket_directories=/run/postgresql

@@ -1,0 +1,4 @@
+#!/bin/sh
+exec 2>&1
+# The queue holds only short-lived jobs; nothing is written to disk.
+exec s6-setuidgid redis redis-server --bind 127.0.0.1 --port 6379 --save "" --appendonly no

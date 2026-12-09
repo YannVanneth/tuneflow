@@ -1,0 +1,5 @@
+#!/bin/sh
+exec 2>&1
+/etc/s6-overlay/scripts/wait-for api 8000
+cd /app/web
+exec s6-setuidgid tuneflow node server.js

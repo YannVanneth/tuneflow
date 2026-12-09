@@ -1,0 +1,5 @@
+#!/bin/sh
+exec 2>&1
+/etc/s6-overlay/scripts/wait-for api 8000
+# Quick tunnel: a temporary public https URL for the api (used later for GPU callbacks).
+exec s6-setuidgid nobody cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:2000 --url http://api:8000
