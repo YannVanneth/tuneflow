@@ -346,3 +346,82 @@ def test_hf_adapter_only_run_keeps_the_adapter_at_the_root(ctx, monkeypatch, tmp
 
     [api] = FakeHfApi.instances
     assert api.calls[1][1].get("path_in_repo") in (None, "", ".")
+
+
+class ScriptedSession:
+    """A Drive upload session that honours Content-Range, with injected faults."""
+
+    def __init__(self, faults=None, stall=False):
+        self.data = b""
+        self.total = None
+        self.faults = list(faults or [])  # per PUT: None (behave) or an exception/Response
+        self.stall = stall
+        self.puts = []  # Content-Range headers, in order
+
+    def handler(self, request):
+        rng = request.headers["content-range"]
+        self.puts.append(rng)
+        fault = self.faults.pop(0) if self.faults else None
+        if isinstance(fault, Exception):
+            raise fault
+        if isinstance(fault, httpx.Response):
+            return fault
+        spec, total = rng.removeprefix("bytes ").split("/")
+        self.total = int(total)
+        if spec != "*" and not self.stall:
+            start = int(spec.split("-")[0])
+            self.data = self.data[:start] + request.content
+        if len(self.data) >= self.total:
+            return httpx.Response(
+                200, json={"id": "f1", "md5Checksum": hashlib.md5(self.data).hexdigest()}
+            )
+        headers = {"Range": f"bytes=0-{len(self.data) - 1}"} if self.data else {}
+        return httpx.Response(308, headers=headers)
+
+
+def _gdrive_one_file(ctx, tmp_path, session, monkeypatch):
+    monkeypatch.setenv("TF_GDRIVE_TOKEN", "ya29.secret")
+    monkeypatch.setattr(gdrive_mod.time, "sleep", lambda s: None)
+    path = tmp_path / "model.gguf"
+    path.write_bytes(bytes(range(200)))
+    with respx.mock(assert_all_called=False) as router:
+        router.post(DRIVE).mock(return_value=httpx.Response(200, json={"id": "RUN"}))
+        router.post(UPLOAD).mock(
+            return_value=httpx.Response(200, headers={"Location": f"{UPLOAD}?upload_id=s1"})
+        )
+        router.put(url__startswith=UPLOAD).mock(side_effect=session.handler)
+        get_uploader("gdrive").upload(
+            ctx, out(type="gdrive", folder_id="PARENT", token_env="TF_GDRIVE_TOKEN"), [path]
+        )
+    return path
+
+
+def test_gdrive_upload_that_never_advances_fails(ctx, tmp_path, monkeypatch, small_chunks):
+    session = ScriptedSession(stall=True)
+    with pytest.raises(RunnerError) as exc:
+        _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert exc.value.code == "upload_failed"
+    assert "no progress" in exc.value.detail
+    assert len(session.puts) <= gdrive_mod.MAX_STALLED_ROUNDS + 2
+
+
+def test_gdrive_resume_retries_the_status_check(ctx, tmp_path, monkeypatch, small_chunks):
+    boom = httpx.ConnectError("reset")
+    # chunk 1 ok; chunk 2 drops; first status check drops too; second one answers.
+    session = ScriptedSession(faults=[None, boom, boom])
+    path = _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert session.data == path.read_bytes()
+    # Never restarted from byte 0 after the first chunk.
+    assert [p for p in session.puts[1:] if p.startswith("bytes 0-")] == []
+
+
+def test_gdrive_resume_gives_up_when_status_check_keeps_failing(
+    ctx, tmp_path, monkeypatch, small_chunks
+):
+    boom = httpx.ConnectError("reset")
+    session = ScriptedSession(faults=[None] + [boom] * 50)
+    with pytest.raises(RunnerError) as exc:
+        _gdrive_one_file(ctx, tmp_path, session, monkeypatch)
+    assert exc.value.code == "upload_failed"
+    assert [p for p in session.puts[1:] if p.startswith("bytes 0-")] == []
+    assert len(session.puts) < 20
