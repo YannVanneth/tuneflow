@@ -6,7 +6,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, HTTPException
 
 from tuneflow_api import connection_tests
-from tuneflow_api.auth import AdminUser, CurrentUser, Settings
+from tuneflow_api.auth import AdminUser, CurrentUser, DbSession, Settings
+from tuneflow_api.runs.lifecycle import gpu_still_rented
 from tuneflow_api.schemas import TestResult
 from tuneflow_api.settings_service import (
     GROUPS,
@@ -19,6 +20,8 @@ from tuneflow_api.settings_service import (
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+GPU_STILL_RENTED = "Stop the running trainings first: a GPU is still rented."
 
 Values = Annotated[dict[str, Any] | None, Body()]
 
@@ -53,10 +56,19 @@ def settings_status(_: CurrentUser, settings: Settings) -> dict[str, bool]:
 
 
 @router.put("/{group}")
-def update_settings(group: str, _: AdminUser, settings: Settings, values: Values = None):
+def update_settings(group: str, _: AdminUser, settings: Settings, db: DbSession, values: Values = None):
     _check_group(group)
     values = values or {}
     _check_fields(group, values)
+    if group == "vast" and gpu_still_rented(db):
+        # Without the key that rented them, those machines could not be watched or shut down. A blank key
+        # means "keep the current one", so only a different key is refused.
+        try:
+            new_key = validate_value(GROUPS["vast"].fields[0], values.get("api_key"))
+        except InvalidSettingError as e:
+            raise HTTPException(400, str(e)) from e
+        if new_key and new_key != settings.get("vast.api_key"):
+            raise HTTPException(400, GPU_STILL_RENTED)
     try:
         settings.set_group(group, values)
     except InvalidSettingError as e:

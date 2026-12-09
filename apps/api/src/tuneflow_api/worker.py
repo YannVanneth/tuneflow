@@ -1,6 +1,7 @@
 """Background worker (arq). Run with: arq tuneflow_api.worker.WorkerSettings
 
-Jobs: start_run, cancel_run, teardown_run (queued by the API). Crons: watchdog every minute and the
+Jobs: start_run, cancel_run, teardown_run (queued by the API). Without a Vast.ai key the jobs and crons
+still run: runs are stopped and every machine that cannot be destroyed is logged loudly each minute. Crons: watchdog every minute and the
 orphan sweep every 5 minutes; together they guarantee every rented GPU is shut down (runs/lifecycle.py).
 The job context carries a session factory, the instance keys and a Vast client factory; tests put a
 FakeVast factory in it.
@@ -104,26 +105,22 @@ async def start_run(ctx: dict, run_id: str) -> None:
 
 async def cancel_run(ctx: dict, run_id: str) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.cancel_run(db, vast, run_id)
+        await lifecycle.cancel_run(db, vast, run_id)
 
 
 async def teardown_run(ctx: dict, run_id: str) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.finish_run(db, vast, run_id)
+        await lifecycle.finish_run(db, vast, run_id)
 
 
 async def watchdog(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.watchdog(db, vast)
+        await lifecycle.watchdog(db, vast)
 
 
 async def orphan_sweep(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
-        if vast is not None:
-            await lifecycle.orphan_sweep(db, vast, install_id=install_id(ctx["keys"].hmac_key))
+        await lifecycle.orphan_sweep(db, vast, install_id=install_id(ctx["keys"].hmac_key))
 
 
 class WorkerSettings:

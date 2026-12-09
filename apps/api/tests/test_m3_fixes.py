@@ -213,3 +213,111 @@ def test_lost_create_reply_and_vast_unreachable_stops_instead_of_renting_again(l
     run = _start(db, vast)
     assert len(vast.created) == 1
     assert run.status == "failed"
+
+
+# --- #3 the Vast.ai key cannot go away under a rented GPU; without it the watchdog still acts ------
+
+
+GPU_STILL_RENTED = "Stop the running trainings first: a GPU is still rented."
+
+
+def _rent_one(app, data_dir, *, status="training", **kw):
+    from tests.fakes.vast import FakeVast
+    from tests.helpers_runs import make_booted_run, make_dataset
+    from tuneflow_api.models import User
+
+    db = app.state.session_factory()
+    user = db.query(User).first()
+    ds = make_dataset(db, user, data_dir)
+    vast = FakeVast()
+    _, iid = make_booted_run(db, user, ds, vast, status=status, **kw)
+    db.close()
+    return vast, iid
+
+
+def test_vast_key_cannot_be_replaced_while_a_gpu_is_rented(client, app, data_dir):
+    setup_admin(client)
+    connect_vast(client)
+    _rent_one(app, data_dir)
+    r = client.put("/api/settings/vast", json={"api_key": "another-key"})
+    assert r.status_code == 400 and r.json()["detail"] == GPU_STILL_RENTED
+    # Saving with the key left blank keeps it, so that is fine.
+    assert client.put("/api/settings/vast", json={"api_key": ""}).status_code == 200
+    assert client.put("/api/settings/vast", json={}).status_code == 200
+
+
+def test_vast_key_can_be_replaced_once_every_gpu_is_destroyed(client, app, data_dir):
+    from tuneflow_api.models import Instance
+
+    setup_admin(client)
+    connect_vast(client)
+    _rent_one(app, data_dir, status="ready")
+    db = app.state.session_factory()
+    for inst in db.query(Instance).all():
+        inst.status = "destroyed"
+    db.commit()
+    db.close()
+    assert client.put("/api/settings/vast", json={"api_key": "another-key"}).status_code == 200
+
+
+def _worker_ctx(app):
+    made: list[str] = []
+    return {"session_factory": app.state.session_factory, "keys": app.state.keys,
+            "vast_factory": lambda key: made.append(key)}, made
+
+
+def test_watchdog_without_vast_key_still_stops_runs_and_keeps_trying(app, data_dir, caplog):
+    import asyncio
+    import logging
+    from datetime import UTC, datetime, timedelta
+
+    from fastapi.testclient import TestClient
+
+    from tests.helpers_runs import make_user
+    from tuneflow_api import worker
+    from tuneflow_api.models import Instance, Run
+
+    with TestClient(app):
+        db = app.state.session_factory()
+        make_user(db)
+        db.close()
+        now = datetime.now(UTC)
+        # Over its cap: $1.20/h for 65 minutes against a $1.00 cap.
+        _rent_one(app, data_dir, dph=1.2, cap=1.0, started_at=now - timedelta(minutes=65), last_heartbeat_at=now)
+        ctx, made = _worker_ctx(app)
+        with caplog.at_level(logging.ERROR, logger="tuneflow_api.runs.lifecycle"):
+            asyncio.run(worker.watchdog(ctx))
+            asyncio.run(worker.watchdog(ctx))  # every tick tries again
+        db = app.state.session_factory()
+        run = db.get(Run, "run_test")
+        assert run.status == "failed" and run.failure_code == "over_run_cap"
+        # The machine could not be destroyed without a key: it stays on the books so teardown is retried.
+        assert db.query(Instance).one().status == "running"
+        db.close()
+        assert made == []
+        assert sum("STILL RENTED" in r.getMessage() for r in caplog.records) >= 2
+
+
+def test_cancel_without_vast_key_still_stops_the_run(app, data_dir):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from tests.helpers_runs import make_user
+    from tuneflow_api import worker
+    from tuneflow_api.models import Run
+
+    with TestClient(app):
+        db = app.state.session_factory()
+        make_user(db)
+        db.close()
+        _rent_one(app, data_dir)
+        db = app.state.session_factory()
+        db.get(Run, "run_test").cancel_requested = True
+        db.commit()
+        db.close()
+        ctx, _ = _worker_ctx(app)
+        asyncio.run(worker.cancel_run(ctx, "run_test"))
+        db = app.state.session_factory()
+        assert db.get(Run, "run_test").status == "cancelled"
+        db.close()

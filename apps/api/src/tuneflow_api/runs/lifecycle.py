@@ -138,6 +138,11 @@ def spend_at(run: Run, at: datetime) -> float:
     return round(min(run.dph_usd * hours, run.cost_cap_usd + run.dph_usd / 60.0), 6)
 
 
+def gpu_still_rented(db: Session) -> bool:
+    """True while any machine this app rented is not known to be destroyed."""
+    return db.scalars(select(Instance.id).where(Instance.status.in_(LIVE_INSTANCE))).first() is not None
+
+
 # --- ending a run ----------------------------------------------------------------------------------
 
 
@@ -163,11 +168,20 @@ def finalize(db: Session, run: Run, status: str, code: str | None = None, detail
     return bool(changed)
 
 
-async def teardown(db: Session, vast: VastClient, run_id: str) -> bool:
-    """Destroy every machine this run rented. True when none is left running."""
+async def teardown(db: Session, vast: VastClient | None, run_id: str) -> bool:
+    """Destroy every machine this run rented. True when none is left running.
+
+    With no Vast client (the key is missing or can no longer be read) nothing can be destroyed: each machine
+    is logged loudly and stays on the books, so the watchdog tries again every minute."""
     all_gone = True
     rows = db.scalars(select(Instance).where(Instance.run_id == run_id, Instance.status.in_(LIVE_INSTANCE)))
     for inst in rows.all():
+        if vast is None:
+            log.error("GPU STILL RENTED: cannot shut down instance %s of run %s because Vast.ai is not "
+                      "connected. Save the Vast.ai key in Settings, or destroy it in the Vast.ai console.",
+                      inst.vast_id, run_id)
+            all_gone = False
+            continue
         try:
             await vast.destroy_instance(inst.vast_id)
         except Exception as exc:  # noqa: BLE001 - the sweep retries; never stop tearing down the others
@@ -181,8 +195,10 @@ async def teardown(db: Session, vast: VastClient, run_id: str) -> bool:
     return all_gone
 
 
-async def _destroy_by_label(vast: VastClient, run_id: str) -> None:
+async def _destroy_by_label(vast: VastClient | None, run_id: str) -> None:
     """Destroy machines Vast has under this run's label that we never recorded (lost create replies)."""
+    if vast is None:
+        return
     try:
         for info in await vast.list_instances():
             if label_is_for_run(info.label, run_id):
@@ -191,19 +207,19 @@ async def _destroy_by_label(vast: VastClient, run_id: str) -> None:
         log.warning("cleanup by label for %s failed: %s", run_id, exc)
 
 
-async def fail(db: Session, vast: VastClient, run: Run, code: str, detail: str | None = None) -> None:
+async def fail(db: Session, vast: VastClient | None, run: Run, code: str, detail: str | None = None) -> None:
     finalize(db, run, "failed", code, detail)
     await teardown(db, vast, run.id)
 
 
-async def finish_run(db: Session, vast: VastClient, run_id: str) -> None:
+async def finish_run(db: Session, vast: VastClient | None, run_id: str) -> None:
     """Worker job after the runner reported succeeded/failed: shut the GPU down."""
     run = db.get(Run, run_id)
     if run is not None and run.status in FINAL_PHASES:
         await teardown(db, vast, run_id)
 
 
-async def cancel_run(db: Session, vast: VastClient, run_id: str) -> None:
+async def cancel_run(db: Session, vast: VastClient | None, run_id: str) -> None:
     run = db.get(Run, run_id)
     if run is None or run.status in FINAL_PHASES:
         if run is not None:
@@ -387,9 +403,12 @@ async def _record_rental(db: Session, vast: VastClient, run: Run, offer: Offer, 
 # --- watchdog and orphan sweep ---------------------------------------------------------------------
 
 
-async def watchdog(db: Session, vast: VastClient, now: datetime | None = None) -> None:
+async def watchdog(db: Session, vast: VastClient | None, now: datetime | None = None) -> None:
     """Every minute: refresh spend, enforce the cap, catch silent or dead machines, finish cancels, and
-    shut down machines still held by runs that already ended."""
+    shut down machines still held by runs that already ended.
+
+    Without a Vast client the runs are still stopped (cap, timeouts, cancels); their machines cannot be
+    destroyed, so teardown logs them loudly and every tick tries again."""
     now = now or _now()
     for run in db.scalars(select(Run).where(Run.status.in_(ACTIVE_PHASES - {"queued"}))).all():
         try:
@@ -398,13 +417,14 @@ async def watchdog(db: Session, vast: VastClient, now: datetime | None = None) -
             log.exception("watchdog failed for run %s", run.id)
 
     held = select(Instance.run_id).join(Run, Run.id == Instance.run_id).where(
-        Instance.status.in_(("creating", "running")), Run.status.in_(FINAL_PHASES)
+        Instance.status.in_(LIVE_INSTANCE if vast is None else ("creating", "running")),
+        Run.status.in_(FINAL_PHASES),
     )
     for run_id in set(db.scalars(held).all()):
         await teardown(db, vast, run_id)
 
 
-async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> None:
+async def _watch_one(db: Session, vast: VastClient | None, run: Run, now: datetime) -> None:
     last_sign = aware(run.last_heartbeat_at) or aware(run.started_at) or aware(run.created_at)
     if run.status == "provisioning":
         if now - last_sign > PROVISION_TIMEOUT:  # the worker died while renting
@@ -431,6 +451,8 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
 
     for inst in db.scalars(select(Instance).where(Instance.run_id == run.id,
                                                   Instance.status.in_(("creating", "running")))).all():
+        if vast is None:
+            break  # cannot ask Vast: rely on the heartbeat timeout instead
         try:
             info = await vast.show_instance(inst.vast_id)
         except VastError:
@@ -448,10 +470,15 @@ async def _watch_one(db: Session, vast: VastClient, run: Run, now: datetime) -> 
         await teardown(db, vast, run.id)
 
 
-async def orphan_sweep(db: Session, vast: VastClient, *, install_id: str) -> None:
+async def orphan_sweep(db: Session, vast: VastClient | None, *, install_id: str) -> None:
     """Every 5 minutes: destroy this install's `tuneflow-<install id>-*` machines that no active run owns,
     fail active runs that lost theirs, and retry destroys that failed earlier. Machines of other installs
     on the same Vast.ai account are never touched."""
+    if vast is None:
+        if gpu_still_rented(db):
+            log.error("GPU STILL RENTED: the orphan sweep cannot run because Vast.ai is not connected. Save "
+                      "the Vast.ai key in Settings.")
+        return
     for inst in db.scalars(select(Instance).where(Instance.status == "destroy_failed")).all():
         try:
             await vast.destroy_instance(inst.vast_id)
