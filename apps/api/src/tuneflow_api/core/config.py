@@ -17,3 +17,7 @@ TUNNEL_METRICS_URL = os.environ.get("TUNEFLOW_TUNNEL_METRICS_URL", "http://tunne
 DEMO_GPU = os.environ.get("TUNEFLOW_DEMO_GPU") == "1"
 # How long one simulated training takes, start to finish (tests shorten it).
 DEMO_GPU_SECONDS = float(os.environ.get("TUNEFLOW_DEMO_GPU_SECONDS", "180"))
+
+# AI demo mode, for making training examples with no AI provider: a built-in demo AI writes them from the files'
+# own sentences, at no cost (llm/demo.py). Only "1" turns it on; GPU demo mode turns it on too.
+DEMO_LLM = os.environ.get("TUNEFLOW_DEMO_LLM") == "1" or DEMO_GPU

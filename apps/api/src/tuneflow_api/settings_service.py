@@ -71,6 +71,9 @@ GROUPS: dict[str, Group] = {
                 Field("base_url", default="", kind="url", label="The service address"),
                 Field("api_key", secret=True, required=True, bound_to=("provider", "base_url")),
                 Field("model", default="claude-haiku-5-5", required=True),
+                # Prices of a model llm/prices.py doesn't know (US dollars per million tokens). Optional.
+                Field("input_usd_per_mtok", kind="number", label="The price of text sent to the AI"),
+                Field("output_usd_per_mtok", kind="number", label="The price of text the AI writes"),
             ),
         ),
         Group(
@@ -117,6 +120,8 @@ def validate_value(f: Field, val: Any) -> Any:
             raise InvalidSettingError(f"{label} must be text.")
         return val.strip()
     if f.kind == "number":
+        if val is None and f.default is None:
+            return None  # an optional number left empty
         if isinstance(val, bool) or not isinstance(val, int | float) or not math.isfinite(val) or val < 0:
             raise InvalidSettingError(f"{label} must be a number of dollars, 0 or more.")
         return val
