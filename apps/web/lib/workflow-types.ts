@@ -96,6 +96,8 @@ export interface WorkflowSummary {
   template_id: TemplateId;
   n_runs: number;
   last_run_id: string | null;
+  /** Who made it (admins see everyone's projects). */
+  owner_name?: string;
   created_at: string;
   updated_at: string;
 }

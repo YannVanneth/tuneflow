@@ -323,4 +323,4 @@ async def export(build_id: str, request: Request, user: CurrentUser, db: DbSessi
         ds = await run_in_threadpool(export_build, db, b, Path(request.app.state.data_dir))
     except TooFewExamples as exc:
         raise HTTPException(400, exc.message()) from None
-    return DatasetOut(id=ds.id, filename=ds.filename, format="chat", n_examples=ds.n_examples, n_tokens=ds.n_tokens)
+    return DatasetOut.of(ds)

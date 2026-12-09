@@ -1,5 +1,5 @@
 // Sentences the API sends that the web shows as they are (build errors, price explanations, build route
-// messages, Autopilot's explanations, project problems and fixes, canvas step and goal text, the AI helper's own sentences) must have Khmer. The list is kept up to date by apps/api/tests/test_server_strings.py.
+// messages, Autopilot's explanations, project problems and fixes, canvas step and goal text, the AI helper's own sentences, why a training failed) must have Khmer. The list is kept up to date by apps/api/tests/test_server_strings.py.
 import { describe, expect, it } from "vitest";
 import { translate } from "@/lib/i18n";
 import { KM } from "@/lib/i18n/km";
@@ -7,7 +7,7 @@ import list from "../fixtures/server-strings.json";
 
 const all: string[] = [
   ...list.build_errors, ...list.estimate_explanations, ...list.build_routes, ...list.autopilot,
-  ...list.projects, ...list.canvas_registry, ...list.assistant,
+  ...list.projects, ...list.canvas_registry, ...list.assistant, ...list.run_failures,
 ];
 
 describe("server sentences in Khmer", () => {

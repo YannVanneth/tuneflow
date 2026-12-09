@@ -1,5 +1,5 @@
 """Every plain sentence the API sends about making examples, every Autopilot sentence, every problem a project
-check or Start can report, and the canvas's step and goal text, that the web shows to people. The web needs Khmer
+check or Start can report, the canvas's step and goal text, and why a training failed, that the web shows to people. The web needs Khmer
 for each one (apps/web/tests/unit/server-strings-khmer.test.ts reads the list this keeps up to date).
 
 Templates use {name} placeholders; the web matches the filled-in sentence against them (so a number in a sentence
@@ -22,7 +22,7 @@ from tuneflow_api.hf_repos import BAD_NAME, NOT_MADE_HERE, TAKEN_HERE, TOKEN_REF
 from tuneflow_api.routers import build_examples, builds
 from tuneflow_api.routers import workflows as workflow_routes
 from tuneflow_api.runs import create
-from tuneflow_api.runs.errors import describe
+from tuneflow_api.runs.errors import ERRORS, describe
 from tuneflow_api.workflows import assistant, check, compile, validate
 from tuneflow_api.workflows.registry import NODE_TYPES, TEMPLATES
 
@@ -122,6 +122,7 @@ def server_strings() -> dict[str, list[str]]:
         "projects": project_sentences(),
         "canvas_registry": registry_text(),
         "assistant": assistant_sentences(),
+        "run_failures": list(dict.fromkeys(s for pair in ERRORS.values() for s in pair)),
     }
 
 

@@ -99,6 +99,10 @@
   display: none;
 }
 .scroll-thin { scrollbar-width: none; }
+/* A wide table that has to scroll sideways keeps a thin visible scrollbar, so people can tell there is more. */
+.scrollbar-visible { scrollbar-width: thin; scrollbar-color: var(--color-neutral-300) transparent; }
+.scrollbar-visible::-webkit-scrollbar { display: block; height: 8px; }
+.scrollbar-visible::-webkit-scrollbar-thumb { background: var(--color-neutral-300); border-radius: 9999px; }
 
 /* Range inputs, checkboxes and radios in the brand colour */
 input[type="range"] { accent-color: var(--color-brand-500); }

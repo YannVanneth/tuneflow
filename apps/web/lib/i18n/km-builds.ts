@@ -7,6 +7,8 @@ export const KM_BUILD_SERVER: Record<string, string> = {
     "ប្រើតែ {used} ក្នុងចំណោម {total} ផ្នែកប៉ុណ្ណោះ ដើម្បីបង្កើតឧទាហរណ៍ប្រហែលចំនួនដែលអ្នកបានស្នើ។",
   "Your files have enough text for about {n} examples. Add more files for more.":
     "ឯកសាររបស់អ្នកមានអត្ថបទគ្រប់គ្រាន់សម្រាប់ឧទាហរណ៍ប្រហែល {n}។ សូមបន្ថែមឯកសារ ដើម្បីបានច្រើនជាងនេះ។",
+  "Your files are short, so they give only about {n} examples, just enough to train. Add more files for a better result.":
+    "ឯកសាររបស់អ្នកខ្លី ដូច្នេះវាផ្តល់ឧទាហរណ៍បានតែប្រហែល {n} ប៉ុណ្ណោះ ដែលគ្រប់គ្រាន់សម្រាប់បង្វឹក។ សូមបន្ថែមឯកសារ ដើម្បីបានលទ្ធផលល្អជាងនេះ។",
   "Demo mode: a built-in demo AI writes the examples, so nothing is charged.":
     "របៀបសាកល្បង៖ AI សាកល្បងដែលមានស្រាប់សរសេរឧទាហរណ៍ ដូច្នេះមិនគិតថ្លៃអ្វីទេ។",
   "The price of the AI model {model} isn't known, so examples can't be made with it yet. Your admin can enter its price in Settings.":
@@ -198,4 +200,12 @@ export const KM_BUILDS: Record<string, string> = {
     "មិនអាចបង្កើតឧទាហរណ៍ពីឯកសារទាំងនេះបានទេ។ សូមសាកល្បងបន្ថែមឯកសារដែលមានអត្ថបទច្រើនជាងនេះ។",
   "Something went wrong while making examples. Try again; nothing more will be charged.":
     "មានបញ្ហាពេលបង្កើតឧទាហរណ៍។ សូមព្យាយាមម្តងទៀត មិនគិតថ្លៃបន្ថែមទេ។",
+
+  // Making examples for a project, long lists of files, dates
+  "Examples for your project's goal:": "ឧទាហរណ៍សម្រាប់គោលដៅនៃគម្រោងរបស់អ្នក៖",
+  "Give it a name to continue.": "សូមដាក់ឈ្មោះ ដើម្បីបន្ត។",
+  "We'll create about {n} examples from 1 page": "យើងនឹងបង្កើតឧទាហរណ៍ប្រហែល {n} ពីទំព័រ ១",
+  "Show all {n}": "បង្ហាញទាំង {n}",
+  "Show fewer": "បង្ហាញតិចជាងនេះ",
+  "Made {date}": "បានបង្កើត {date}",
 };

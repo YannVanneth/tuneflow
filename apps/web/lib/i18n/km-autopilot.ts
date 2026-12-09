@@ -188,11 +188,11 @@ export const KM_AUTOPILOT: Record<string, string> = {
   "There can be only one “Teach” step. Remove the extra one.": "អាចមានជំហាន “បង្រៀន” តែមួយប៉ុណ្ណោះ។ សូមលុបជំហានដែលលើស។",
   "Connect “Teach” to the other steps with a line.": "សូមភ្ជាប់ “បង្រៀន” ទៅជំហានផ្សេងទៀតដោយខ្សែមួយ។",
   "Add “Teach”": "បន្ថែម “បង្រៀន”",
-  "Add the “GPU & budget” step.": "សូមបន្ថែមជំហាន “GPU និងថវិកា”។",
-  "There can be only one “GPU & budget” step. Remove the extra one.":
-    "អាចមានជំហាន “GPU និងថវិកា” តែមួយប៉ុណ្ណោះ។ សូមលុបជំហានដែលលើស។",
-  "Connect “GPU & budget” to the other steps with a line.": "សូមភ្ជាប់ “GPU និងថវិកា” ទៅជំហានផ្សេងទៀតដោយខ្សែមួយ។",
-  "Add “GPU & budget”": "បន្ថែម “GPU និងថវិកា”",
+  "Add the “Budget & computer” step.": "សូមបន្ថែមជំហាន “ថវិកា និងកុំព្យូទ័រ”។",
+  "There can be only one “Budget & computer” step. Remove the extra one.":
+    "អាចមានជំហាន “ថវិកា និងកុំព្យូទ័រ” តែមួយប៉ុណ្ណោះ។ សូមលុបជំហានដែលលើស។",
+  "Connect “Budget & computer” to the other steps with a line.": "សូមភ្ជាប់ “ថវិកា និងកុំព្យូទ័រ” ទៅជំហានផ្សេងទៀតដោយខ្សែមួយ។",
+  "Add “Budget & computer”": "បន្ថែម “ថវិកា និងកុំព្យូទ័រ”",
   "Add the “Check quality” step.": "សូមបន្ថែមជំហាន “ពិនិត្យគុណភាព”។",
   "There can be only one “Check quality” step. Remove the extra one.":
     "អាចមានជំហាន “ពិនិត្យគុណភាព” តែមួយប៉ុណ្ណោះ។ សូមលុបជំហានដែលលើស។",
@@ -254,8 +254,9 @@ export const KM_AUTOPILOT: Record<string, string> = {
   "LoRA rank": "LoRA rank",
   "Max sequence length": "Max sequence length (ប្រវែងអតិបរមា)",
   tokens: "tokens",
-  "We rent a computer with a strong graphics card for the training and give it back when done.":
-    "យើងជួលកុំព្យូទ័រដែលមានកាតក្រាហ្វិកខ្លាំងសម្រាប់ការបង្វឹក ហើយប្រគល់វាវិញនៅពេលរួចរាល់។",
+  "Budget & computer": "ថវិកា និងកុំព្យូទ័រ",
+  "How much this training may spend. We rent a strong computer for it and give it back when done.":
+    "ចំនួនទឹកប្រាក់ដែលការបង្វឹកនេះអាចចំណាយ។ យើងជួលកុំព្យូទ័រខ្លាំងមួយសម្រាប់វា ហើយប្រគល់វាវិញនៅពេលរួចរាល់។",
   "Most this training may spend": "ចំនួនច្រើនបំផុតដែលការបង្វឹកនេះអាចចំណាយ",
   "Training stops before it spends more than this. Auto uses your team's limit.":
     "ការបង្វឹកឈប់មុនពេលវាចំណាយលើសពីនេះ។ ស្វ័យប្រវត្តិប្រើដែនកំណត់របស់ក្រុមអ្នក។",

@@ -144,4 +144,23 @@ export const KM: Record<string, string> = {
   "Add your first team member.": "បន្ថែមសមាជិកក្រុមដំបូងរបស់អ្នក។",
   "Member added.": "បានបន្ថែមសមាជិក។",
   "Removed.": "បានដកចេញ។",
+
+  // Home dashboard, lists that scale (search), team
+  Trainings: "ការបង្វឹក",
+  "Pick up where you left off, or start something new.": "បន្តពីកន្លែងដែលអ្នកបានឈប់ ឬចាប់ផ្តើមអ្វីថ្មី។",
+  "Continue where you left off": "បន្តពីកន្លែងដែលអ្នកបានឈប់",
+  "Latest project": "គម្រោងចុងក្រោយ",
+  "Latest training": "ការបង្វឹកចុងក្រោយ",
+  "Recent projects": "គម្រោងថ្មីៗ",
+  "See all": "មើលទាំងអស់",
+  "Start your first project": "ចាប់ផ្តើមគម្រោងដំបូងរបស់អ្នក",
+  "A project teaches an AI model one job, using your own examples. Pick a goal and every step is set up for you. You see the price in dollars before anything is spent.":
+    "គម្រោងមួយបង្រៀនម៉ូដែល AI ឱ្យធ្វើការងារមួយ ដោយប្រើឧទាហរណ៍របស់អ្នកផ្ទាល់។ ជ្រើសរើសគោលដៅ ហើយជំហាននីមួយៗត្រូវបានរៀបចំសម្រាប់អ្នក។ អ្នកឃើញតម្លៃជាដុល្លារ មុនពេលចំណាយអ្វីទាំងអស់។",
+  "Search projects": "ស្វែងរកគម្រោង",
+  "No projects match your search.": "គ្មានគម្រោងណាត្រូវនឹងការស្វែងរករបស់អ្នកទេ។",
+  "by {name}": "ដោយ {name}",
+  "Search the team": "ស្វែងរកក្នុងក្រុម",
+  "No one matches your search.": "គ្មាននរណាម្នាក់ត្រូវនឹងការស្វែងរករបស់អ្នកទេ។",
+  "Clear search": "សម្អាតការស្វែងរក",
+  "Back to the project": "ត្រឡប់ទៅគម្រោងវិញ",
 };

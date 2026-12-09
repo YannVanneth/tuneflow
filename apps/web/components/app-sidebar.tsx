@@ -22,7 +22,7 @@ const MAIN: NavItem[] = [
   // Home is about starting a project too, so Projects stays lit there.
   { href: "/projects", label: "Projects", icon: <IconFolders />, also: "/" },
   { href: "/data", label: "Your data", icon: <IconDatabase /> },
-  { href: "/runs", label: "Runs", icon: <IconPlayerPlay /> },
+  { href: "/runs", label: "Trainings", icon: <IconPlayerPlay /> },
 ];
 const ADMIN: NavItem[] = [
   { href: "/admin/settings", label: "Settings", icon: <IconSettings /> },

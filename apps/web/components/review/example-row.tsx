@@ -38,7 +38,7 @@ export type RowProps = {
 function RoleTag({ role }: { role: Message["role"] }) {
   const { t } = useI18n();
   return (
-    <span className={cn("w-[72px] shrink-0 pt-px text-[11px] font-bold tracking-wide uppercase",
+    <span className={cn("w-24 shrink-0 pt-px text-[11px] leading-snug font-bold tracking-wide break-words uppercase",
       role === "assistant" ? "text-brand-600" : role === "system" ? "text-neutral-400" : "text-neutral-500")}>
       {t(ROLE_LABEL[role])}
     </span>
@@ -146,17 +146,18 @@ export function ExampleRow(p: RowProps) {
       data-example={ex.id}
       onClick={() => { p.onActivate(); if (!editing) p.onEdit(); }}
       className={cn(
-        "group relative border-b border-neutral-200/80 align-top transition-colors last:border-b-0",
+        "group relative border-b border-neutral-200/80 align-top transition-colors last:border-b-0 max-sm:flex max-sm:flex-col",
         editing ? "bg-brand-50/60" : active ? "bg-brand-50/40" : "cursor-pointer hover:bg-neutral-50",
         p.fresh && !active && "bg-emerald-50/50",
       )}
     >
-      <td className={cn("w-12 border-l-2 py-3 pr-1 pl-3 text-right font-mono text-xs tabular-nums text-neutral-400",
+      <td className={cn("w-12 border-l-2 py-3 pr-1 pl-3 text-right font-mono text-xs tabular-nums text-neutral-400 max-sm:hidden",
         active ? "border-l-brand-500 text-brand-600" : "border-l-transparent")}>
         {num(p.n)}
       </td>
 
-      <td className="min-w-0 py-3 pr-3 pl-2">
+      <td className={cn("min-w-0 py-3 pr-3 pl-2 max-sm:block max-sm:border-l-2 max-sm:pb-1 max-sm:pl-3",
+        active ? "max-sm:border-l-brand-500" : "max-sm:border-l-transparent")}>
         {editing ? (
           <div onClick={(e) => e.stopPropagation()}>
             <Editor example={ex} onSave={p.onSave} onCancel={p.onCancel} />
@@ -164,7 +165,7 @@ export function ExampleRow(p: RowProps) {
         ) : (
           <div className="flex flex-col gap-1.5">
             {ex.messages.map((m, i) => (
-              <div key={i} className="flex gap-2 text-sm leading-relaxed">
+              <div key={i} className="flex gap-3 text-sm leading-relaxed max-sm:flex-col max-sm:gap-0.5">
                 <RoleTag role={m.role} />
                 <p className={cn("min-w-0 flex-1 whitespace-pre-line break-words",
                   m.role === "assistant" ? "text-neutral-900" : "text-neutral-700", !active && "line-clamp-3")}>
@@ -191,8 +192,8 @@ export function ExampleRow(p: RowProps) {
         )}
       </td>
 
-      <td className="w-px py-2 pr-2" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-0.5">
+      <td className="w-px py-2 pr-2 max-sm:block max-sm:w-auto max-sm:pt-0 max-sm:pl-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-0.5">
           <IconButton label={t("Good example")} aria-pressed={ex.rating === 1} active={ex.rating === 1}
             className={cn(ex.rating === 1 && "bg-emerald-500/10 text-emerald-600")} onClick={() => p.onRate(ex.rating === 1 ? 0 : 1)}>
             {ex.rating === 1 ? <IconThumbUpFilled /> : <IconThumbUp />}

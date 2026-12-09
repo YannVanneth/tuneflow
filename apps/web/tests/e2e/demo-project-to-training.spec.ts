@@ -12,7 +12,7 @@ test("demo: from a goal to a finished training, all on Auto", async ({ page }) =
   await signIn(page, ADMIN);
 
   // Pick a goal and name the project.
-  await page.getByRole("link", { name: "Start a new project" }).click();
+  await page.getByRole("link", { name: /^(New project|Start your first project)$/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What do you want your AI to do?" })).toBeVisible();
   await page.getByRole("radio", { name: /Customer support/ }).click();
   await page.getByLabel("Project name").fill("Demo shop helper");

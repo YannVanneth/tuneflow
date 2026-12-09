@@ -126,5 +126,8 @@ test("create, add files, see price, make examples, see progress", async ({ page 
   // Progress, then the result with the way to check the examples.
   await expect(page.getByTestId("build-progress")).toContainText("Writing examples… 252 of 1,200 · $0.14 so far");
   await expect(page.getByText("588 examples are ready to check")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("link", { name: /Check your examples/ })).toHaveAttribute("href", `/data/${id}/review`);
+  // The next step shows in the result and again at the top of the page.
+  const check = page.getByRole("link", { name: /Check your examples/ });
+  await expect(check).toHaveCount(2);
+  for (const link of await check.all()) await expect(link).toHaveAttribute("href", `/data/${id}/review`);
 });

@@ -1,13 +1,15 @@
 "use client";
 
 // One set of examples in the making: 1. add your files, 2. see the price, 3. make examples and follow along.
-// Nothing calls the AI before the person has seen the price and confirmed it in the dialog.
+// Nothing calls the AI before the person has seen the price and confirmed it in the dialog. Training needs at
+// least 10 examples, so never fewer are asked for. With a long list of files, the next step also shows at the top.
 
-import { IconArrowLeft, IconSparkles } from "@tabler/icons-react";
+import { IconArrowDown, IconArrowLeft, IconArrowRight, IconSparkles } from "@tabler/icons-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, Modal, PAGE, PageHeader, Spinner } from "@/components/kit";
 import { Step } from "@/components/new-run/parts";
+import { LinkButton } from "@/components/runs/bits";
 import { money } from "@/components/runs/format";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -15,15 +17,22 @@ import type { BuildOut, GenEstimate, SourceOut } from "@/lib/builds-types";
 import { count, fileProblem, minutesInWords, sourceBusy } from "./format";
 import { goalLabel } from "./goal-cards";
 import { PricePanel } from "./price-panel";
-import { ProgressPanel } from "./progress-panel";
+import { ProgressPanel, withProject } from "./progress-panel";
 import { AddUrl, SourceDrop } from "./source-drop";
-import { SourceList, type Upload } from "./source-list";
+import { COLLAPSE_AFTER, SourceList, type Upload } from "./source-list";
 import { eachLimited, uploadSource } from "./upload";
 import { useBuild } from "./use-build";
 
 const ESTIMATE_DEBOUNCE_MS = 400;
+/** Training needs at least this many examples (the API refuses fewer). */
+export const MIN_TRAIN_EXAMPLES = 10;
 
-export function BuildView({ id }: { id: string }) {
+/** How many examples to ask for: the slider's number, else the suggestion, never fewer than 10. */
+export function examplesToMake(target: number | null, suggested: number | null | undefined): number {
+  return Math.max(MIN_TRAIN_EXAMPLES, target ?? suggested ?? MIN_TRAIN_EXAMPLES);
+}
+
+export function BuildView({ id, project }: { id: string; project?: string | null }) {
   const { t, num } = useI18n();
   const { build, error, set, reload } = useBuild(id);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -124,7 +133,7 @@ export function BuildView({ id }: { id: string }) {
     setStartError(null);
     try {
       const b = await api<BuildOut>(`/api/builds/${encodeURIComponent(id)}/generate`, {
-        method: "POST", body: JSON.stringify({ target_examples: target ?? estimate?.n_examples ?? null }),
+        method: "POST", body: JSON.stringify({ target_examples: examplesToMake(target, estimate?.n_examples) }),
       });
       set(b);
       setConfirm(false);
@@ -137,8 +146,8 @@ export function BuildView({ id }: { id: string }) {
   };
 
   const back = (
-    <Link href="/data" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900">
-      <IconArrowLeft size={15} />{t("All your data")}
+    <Link href={project ? `/projects/${encodeURIComponent(project)}` : "/data"} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900">
+      <IconArrowLeft size={15} />{project ? t("Back to the project") : t("All your data")}
     </Link>
   );
 
@@ -154,10 +163,19 @@ export function BuildView({ id }: { id: string }) {
 
   const usd = (n: number) => money(n, num);
   const filesDone = readyIds.length > 0 && !waiting;
+  const longList = sources.length + uploads.length > COLLAPSE_AFTER;
+  // The main action again at the top, so a long list of files doesn't hide it.
+  const topAction = status === "reviewing"
+    ? <LinkButton href={withProject(`/data/${build.id}/review`, project)}>{t("Check your examples")}<IconArrowRight /></LinkButton>
+    : longList && !making && filesDone
+      ? <a href="#see-the-price" className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-brand-900/30 hover:bg-brand-700 [&_svg]:size-4">
+          {t("See the price")}<IconArrowDown />
+        </a>
+      : null;
 
   return (
     <div className={PAGE.form}>
-      <PageHeader title={build.name} description={t(goalLabel(build.goal))} actions={back} />
+      <PageHeader title={build.name} description={t(goalLabel(build.goal))} actions={<>{back}{topAction}</>} />
       {error && <p role="status" className="-mt-2 text-xs text-amber-700">{t("Reconnecting…")}</p>}
 
       <Step n={1} title="Add your files" km="បន្ថែមឯកសាររបស់អ្នក" done={filesDone || locked}
@@ -170,22 +188,24 @@ export function BuildView({ id }: { id: string }) {
       </Step>
 
       {!making && (
+        <div id="see-the-price" className="scroll-mt-6">
         <Step n={2} title="See the price" km="មើលតម្លៃ" done={false} delay={0.06}
           hint={t("An AI reads your files and writes practice examples. You see the price before anything is spent.")}>
           <PricePanel estimate={estimate} estimating={estimating} error={canEstimate ? estimateError : null} target={target}
             onTarget={setTarget} onMake={() => { setStartError(null); setConfirm(true); }} waiting={waiting} />
         </Step>
+        </div>
       )}
 
       {making && (
         <Step n={2} title="Make your examples" km="បង្កើតឧទាហរណ៍របស់អ្នក" done={status === "reviewing"} delay={0.06}
           hint={t("An AI reads your files and writes practice examples for your AI to learn from.")}>
-          <ProgressPanel build={build} onRetry={() => { setTarget(null); setRetrying(true); }} />
+          <ProgressPanel build={build} project={project} onRetry={() => { setTarget(null); setRetrying(true); }} />
         </Step>
       )}
 
       <Modal open={confirm && !!estimate} onClose={() => !starting && setConfirm(false)}
-        title={estimate ? t("Make about {n} examples?", { n: count(estimate.n_examples, num) }) : ""}>
+        title={estimate ? t("Make about {n} examples?", { n: count(examplesToMake(target, estimate.n_examples), num) }) : ""}>
         {estimate && (
           <div className="flex flex-col gap-4">
             <p className="text-sm leading-relaxed text-neutral-600">

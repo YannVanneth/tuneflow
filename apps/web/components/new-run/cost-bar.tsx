@@ -1,8 +1,8 @@
 "use client";
 
-// The price, always in view: a bar stuck to the bottom of the new-training page with the estimate in dollars,
-// how long it takes, the budget left, the plain reasons (Autopilot's choices, then the machine's), any limit that
-// doesn't fit, and the Start button.
+// The price, always in view: a short bar stuck to the bottom of the new-training page with the estimate in dollars,
+// how long it takes, the budget left, any limit that doesn't fit, and the Start button. The plain reasons
+// (Autopilot's choices, then the machine's) wait behind "Show technical details", so the bar stays small.
 
 import { IconAlertTriangle, IconChevronDown, IconCoin, IconPlayerPlayFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -20,11 +20,11 @@ export function CostBar({ onStart, ...state }: CostState & { onStart: () => void
   const e = state.fileReady && !state.error ? state.estimate : null;
 
   return (
-    <div data-testid="cost-bar" className="sticky bottom-3 z-30 rounded-2xl border border-brand-200 bg-white/95 p-px shadow-xl shadow-brand-900/10 backdrop-blur">
-      <div className="flex flex-col gap-3 rounded-[15px] p-4">
+    <div data-testid="cost-bar" className="sticky bottom-3 z-30 max-h-[70vh] overflow-y-auto rounded-2xl border border-brand-200 bg-white/95 p-px shadow-xl shadow-brand-900/10 backdrop-blur">
+      <div className="flex flex-col gap-2.5 rounded-[15px] p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-600">
+            <div className="hidden size-11 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-600 sm:grid">
               {state.estimating ? <Spinner /> : <IconCoin size={22} />}
             </div>
             <div className="flex min-w-0 flex-col">
@@ -57,12 +57,9 @@ export function CostBar({ onStart, ...state }: CostState & { onStart: () => void
         )}
 
         {e && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[...(e.decision?.explanations ?? []), ...(e.decision?.stepped_down ?? []), ...e.explanations].map((x) => (
-              <span key={x} className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] text-brand-800">{t(x)}</span>
-            ))}
+          <div className="flex justify-end">
             <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details}
-              className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800">
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800">
               {details ? t("Hide technical details") : t("Show technical details")}
               <IconChevronDown size={13} className={cn("transition-transform", details && "rotate-180")} />
             </button>
@@ -70,13 +67,20 @@ export function CostBar({ onStart, ...state }: CostState & { onStart: () => void
         )}
         <AnimatePresence initial={false}>
           {e && details && (
-            <motion.dl initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-              className="grid grid-cols-2 gap-x-6 gap-y-1 overflow-hidden rounded-lg bg-neutral-50 px-3 py-2 font-mono text-[11px] text-neutral-600 sm:grid-cols-4">
-              <Detail k={t("GPU")} v={e.gpu_name} />
-              <Detail k={t("Price per hour")} v={usd(e.dph_usd)} />
-              <Detail k={t("Hours")} v={num(e.hours.toFixed(2))} />
-              <Detail k={t("Worst case")} v={usd(e.usd_high)} />
-            </motion.dl>
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+              className="flex flex-col gap-2 overflow-hidden">
+              <ul className="flex flex-wrap gap-1.5">
+                {[...(e.decision?.explanations ?? []), ...(e.decision?.stepped_down ?? []), ...e.explanations].map((x) => (
+                  <li key={x} className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] text-brand-800">{t(x)}</li>
+                ))}
+              </ul>
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-neutral-50 px-3 py-2 font-mono text-[11px] text-neutral-600 sm:grid-cols-4">
+                <Detail k={t("GPU")} v={e.gpu_name} />
+                <Detail k={t("Price per hour")} v={usd(e.dph_usd)} />
+                <Detail k={t("Hours")} v={num(e.hours.toFixed(2))} />
+                <Detail k={t("Worst case")} v={usd(e.usd_high)} />
+              </dl>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

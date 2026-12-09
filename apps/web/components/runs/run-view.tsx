@@ -93,17 +93,17 @@ function LiveCard({ run, onStopped }: { run: RunDetail; onStopped: (r: RunDetail
           <Progress value={run.progress} className="h-3 [&>div]:bg-gradient-to-r [&>div]:from-brand-500 [&>div]:to-sky-400" />
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5">
           <Label>{t("Spent so far")}</Label>
           <SpendMeter spent={run.spent_usd} cap={run.cost_cap_usd} suffix="{spent} of {cap} limit" />
           <p className="text-xs text-neutral-500">{t("It stops by itself before going over the limit.")}</p>
         </div>
-        <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5">
+        <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5">
           <Label>{t("Rented computer")}</Label>
           {run.gpu_name ? (
             <>
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900"><IconCpu className="size-4 text-brand-600" />{run.gpu_name}</p>
+              <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-neutral-900"><IconCpu className="size-4 shrink-0 text-brand-600" /><span className="truncate" title={run.gpu_name}>{run.gpu_name}</span></p>
               {run.dph_usd != null && <p className="text-xs tabular-nums text-neutral-500">{t("{price} an hour", { price: money(run.dph_usd, num) })}</p>}
             </>
           ) : (
@@ -121,7 +121,7 @@ function LiveCard({ run, onStopped }: { run: RunDetail; onStopped: (r: RunDetail
   );
 }
 
-function ResultTile({ icon, title, children, href }: { icon: React.ReactNode; title: string; children: React.ReactNode; href?: string }) {
+function ResultTile({ icon, title, children, href, tip }: { icon: React.ReactNode; title: string; children: React.ReactNode; href?: string; tip?: string }) {
   const body = (
     <>
       <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-brand-500/20 bg-brand-50 text-brand-600 [&_svg]:size-[18px]">{icon}</span>
@@ -129,11 +129,11 @@ function ResultTile({ icon, title, children, href }: { icon: React.ReactNode; ti
         <span className="flex items-center gap-1 text-sm font-semibold text-neutral-900">
           {title}{href && <IconExternalLink className="size-3.5 text-neutral-400" />}
         </span>
-        <span className="truncate text-xs text-neutral-500">{children}</span>
+        <span className="truncate text-xs text-neutral-500" title={tip}>{children}</span>
       </span>
     </>
   );
-  const cls = "flex items-start gap-3 rounded-xl border border-neutral-200 bg-white p-3.5 transition-colors";
+  const cls = "flex min-w-0 items-start gap-3 rounded-xl border border-neutral-200 bg-white p-3.5 transition-colors";
   return href
     ? <a href={href} target="_blank" rel="noreferrer" className={cn(cls, "hover:border-brand-300 hover:bg-brand-50/40")}>{body}</a>
     : <div className={cls}>{body}</div>;
@@ -169,9 +169,9 @@ export function ReadyCard({ run }: { run: RunDetail }) {
           {t("It cost {spent} in total, and the rented computer has been switched off.", { spent: money(run.spent_usd, num) })}
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {run.hf_repo && (
-          <ResultTile icon={<IconCloudUpload />} title={t("Saved to Hugging Face")} href={`https://huggingface.co/${run.hf_repo}`}>
+          <ResultTile icon={<IconCloudUpload />} title={t("Saved to Hugging Face")} href={`https://huggingface.co/${run.hf_repo}`} tip={run.hf_repo}>
             {run.hf_repo}
           </ResultTile>
         )}
@@ -191,9 +191,48 @@ export function ReadyCard({ run }: { run: RunDetail }) {
   );
 }
 
+/** Once it's ready: where it was saved, and training again from the same project. Only what exists today. */
+function WhatNext({ run }: { run: RunDetail }) {
+  const { t } = useI18n();
+  const gguf = run.artifacts.find((a) => a.kind === "gguf" && isLink(a.uri));
+  const again = run.project_id ? `/projects/${run.project_id}` : "/projects/new";
+  const link = "font-semibold text-brand-700 underline-offset-2 hover:underline [overflow-wrap:anywhere]";
+  return (
+    <Card glow={false} className="p-0">
+      <section aria-labelledby="what-next" className="flex flex-col gap-3 p-5">
+        <h2 id="what-next" className="text-base font-semibold text-neutral-900">{t("What next")}</h2>
+        <div className="flex items-start gap-2.5 text-sm text-neutral-600">
+          <IconCloudUpload className="mt-0.5 size-4 shrink-0 text-brand-600" />
+          <p className="min-w-0">
+            {run.hf_repo ? (
+              <>{t("Saved to Hugging Face:")}{" "}
+                <a href={`https://huggingface.co/${run.hf_repo}`} target="_blank" rel="noreferrer" className={link}>{run.hf_repo}</a></>
+            ) : gguf ? (
+              <>{t("Saved as a file for your own computer:")}{" "}
+                <a href={gguf.uri} target="_blank" rel="noreferrer" className={link}>{t("Download it")}</a></>
+            ) : t("It was not saved anywhere outside this app. Add a saving step to the project to keep the next one.")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
+          <p className="text-xs text-neutral-500">{t("Change the examples or the steps, then train again. You see the price first.")}</p>
+          <LinkButton href={again} variant="secondary"><IconRefresh />{t("Train again")}</LinkButton>
+        </div>
+      </section>
+    </Card>
+  );
+}
+
+/** Where to go to try again: the project the training came from, else a new project (never the simple form). */
+export function tryAgainLink(run: Pick<RunDetail, "project_id">): { href: string; label: string } {
+  return run.project_id
+    ? { href: `/projects/${run.project_id}`, label: "Open the project to try again" }
+    : { href: "/projects/new", label: "Start a new project" };
+}
+
 function EndedCard({ run }: { run: RunDetail }) {
   const { t, num } = useI18n();
   const failed = run.status === "failed";
+  const again = tryAgainLink(run);
   return (
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex items-start gap-3">
@@ -203,16 +242,16 @@ function EndedCard({ run }: { run: RunDetail }) {
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-base font-semibold text-neutral-900">
-            {failed ? (run.failure?.title ?? t("This training didn't finish")) : t("Training stopped")}
+            {failed ? t(run.failure?.title ?? "This training didn't finish") : t("Training stopped")}
           </h2>
-          {failed && run.failure?.message && <p className="text-sm leading-relaxed text-neutral-600">{run.failure.message}</p>}
+          {failed && run.failure?.message && <p className="text-sm leading-relaxed text-neutral-600">{t(run.failure.message)}</p>}
           <p className="text-sm text-neutral-500">
             {t("It cost {spent}. The rented computer has been switched off, so nothing more will be charged.", { spent: money(run.spent_usd, num) })}
           </p>
         </div>
       </div>
       <div className="flex justify-end border-t border-neutral-200 pt-4">
-        <LinkButton href="/runs/new" variant={failed ? "primary" : "secondary"}><IconRefresh />{t("Start a new training")}</LinkButton>
+        <LinkButton href={again.href} variant={failed ? "primary" : "secondary"}><IconRefresh />{t(again.label)}</LinkButton>
       </div>
     </Card>
   );
@@ -248,7 +287,7 @@ function AutopilotChoices({ decision }: { decision: Decision }) {
         {facts.map(([k, v]) => (
           <div key={k} className="flex min-w-0 flex-col">
             <dt className="text-neutral-500">{t(k)}</dt>
-            <dd className="truncate font-mono text-neutral-800">{v}</dd>
+            <dd className="truncate font-mono text-neutral-800" title={v ?? undefined}>{v}</dd>
           </div>
         ))}
       </dl>
@@ -294,7 +333,7 @@ function TechnicalDetails({ run, events, isAdmin }: { run: RunDetail; events: Ru
                 {facts.filter(([, v]) => v).map(([k, v]) => (
                   <div key={k} className="flex min-w-0 flex-col">
                     <dt className="text-neutral-500">{t(k)}</dt>
-                    <dd className="truncate font-mono text-neutral-800">{v}</dd>
+                    <dd className="truncate font-mono text-neutral-800" title={v ?? undefined}>{v}</dd>
                   </div>
                 ))}
               </dl>
@@ -357,14 +396,14 @@ export function RunView({ id }: { id: string }) {
   return (
     <div className={PAGE.list}>
       <header className="flex flex-col gap-3">
-        <LinkButton href="/runs" variant="ghost" className="-ml-2 h-8 self-start px-2 text-xs"><IconArrowLeft />{t("All runs")}</LinkButton>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="text-xl font-semibold tracking-tight text-neutral-900">{run.name}</h1>
+        <LinkButton href="/runs" variant="ghost" className="-ml-2 h-8 self-start px-2 text-xs"><IconArrowLeft />{t("All trainings")}</LinkButton>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="min-w-0 text-xl font-semibold tracking-tight text-neutral-900 [overflow-wrap:anywhere]">{run.name}</h1>
           <StatusBadge status={run.status} />
         </div>
-        <p className="text-sm text-neutral-500">{subtitle}</p>
+        <p className="text-sm text-neutral-500 [overflow-wrap:anywhere]">{subtitle}</p>
         {run.project_id && run.project_name && (
-          <p className="text-sm text-neutral-600">
+          <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
             {t("Started from project")}{" "}
             <Link href={`/projects/${run.project_id}`} className="font-semibold text-brand-700 underline-offset-2 hover:underline">
               {run.project_name}
@@ -378,16 +417,21 @@ export function RunView({ id }: { id: string }) {
           </p>
         )}
       </header>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="flex min-w-0 flex-col gap-5">
           <motion.div {...fx(0)}>
             {!final ? <LiveCard run={run} onStopped={replace} /> : run.status === "ready" ? <ReadyCard run={run} /> : <EndedCard run={run} />}
           </motion.div>
+          {run.status === "ready" && (
+            <motion.div {...fx(1)}>
+              <WhatNext run={run} />
+            </motion.div>
+          )}
           <motion.div {...fx(1)}>
             <TechnicalDetails run={run} events={events} isAdmin={user.role === "admin"} />
           </motion.div>
         </div>
-        <motion.aside {...fx(2)} aria-label={t("Steps")} className="lg:sticky lg:top-6">
+        <motion.aside {...fx(2)} aria-label={t("Steps")} className="min-w-0 lg:sticky lg:top-6">
           <Card className="flex flex-col gap-3">
             <Label>{t("Steps")}</Label>
             <PhaseTimeline status={run.status} stage={run.stage} />

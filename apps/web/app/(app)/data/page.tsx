@@ -59,9 +59,9 @@ export default function DataList() {
           </EmptyState>
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {builds.map((b, i) => (
-            <motion.div key={b.id} initial={still ? false : { opacity: 0, y: 14, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            <motion.div key={b.id} className="min-w-0" initial={still ? false : { opacity: 0, y: 14, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ delay: Math.min(i, 8) * 0.06, duration: 0.3 }}>
               <BuildCard build={b} />
             </motion.div>

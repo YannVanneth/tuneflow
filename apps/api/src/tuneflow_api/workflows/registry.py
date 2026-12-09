@@ -67,8 +67,8 @@ NODE_TYPES: list[NodeType] = [
         ],
     ),
     NodeType(
-        type="compute", category="compute", label="GPU & budget", icon="IconCpu", required=True, order=3,
-        help="We rent a computer with a strong graphics card for the training and give it back when done.",
+        type="compute", category="compute", label="Budget & computer", icon="IconCpu", required=True,
+        order=3, help="How much this training may spend. We rent a strong computer for it and give it back when done.",
         fields=[
             NodeField(key="max_spend_usd", label="Most this training may spend", kind="money", default=None,
                       min=0.5, step=0.5, unit="$", auto_allowed=True,

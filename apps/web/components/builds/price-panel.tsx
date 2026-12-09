@@ -45,7 +45,9 @@ export function PricePanel({ estimate, estimating, error, target, onTarget, onMa
           {e ? (
             <>
               <p className="text-[15px] leading-snug text-neutral-700">
-                {e.n_pages > 0
+                {e.n_pages === 1
+                  ? <Rich text={t("We'll create about {n} examples from 1 page")} parts={{ n: b(count(e.n_examples, num)) }} />
+                  : e.n_pages > 0
                   ? <Rich text={t("We'll create about {n} examples from {pages} pages")} parts={{ n: b(count(e.n_examples, num)), pages: b(count(e.n_pages, num)) }} />
                   : <Rich text={t("We'll create about {n} examples from your files")} parts={{ n: b(count(e.n_examples, num)) }} />}
               </p>

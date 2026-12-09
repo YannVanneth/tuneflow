@@ -3,6 +3,9 @@
 // "Check your examples": a calm, spreadsheet-like table of the examples the AI wrote. People read them, fix a word,
 // thumb them up or down, keep some aside as test questions, delete the bad ones (with Undo), ask for more like a
 // good one, and finally turn them into a training file. Everything saves as it happens; j/k/e/Delete work too.
+// For a project (?project=<id>) "Use these examples to train" goes back to it with the file filled in; otherwise
+// "Use in a new project" makes a project from the same goal with the file filled in. On a phone the number column
+// hides and each row's buttons sit under its conversation.
 
 import { IconArrowLeft, IconChevronLeft, IconChevronRight, IconInfoCircle, IconKeyboard, IconListCheck, IconSparkles } from "@tabler/icons-react";
 import Link from "next/link";
@@ -14,6 +17,7 @@ import type { BuildOut, ExampleFilter, ExampleOut, ExamplePage, ExamplePatch, Me
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { DatasetOut } from "@/lib/runs-types";
+import type { WorkflowOut } from "@/lib/workflow-types";
 import { ExampleRow } from "./example-row";
 import { FILTERS, MIN_EXAMPLES, MORE_N, moreCost, PAGE_SIZE, UNDO_MS } from "./labels";
 
@@ -60,7 +64,15 @@ function Shortcuts() {
   );
 }
 
-export function ReviewView({ id }: { id: string }) {
+/** The project's graph with this training file in its "Your training data" step. */
+export function withDataset(wf: WorkflowOut, datasetId: string): WorkflowOut["graph"] {
+  return {
+    ...wf.graph,
+    nodes: wf.graph.nodes.map((n) => (n.type === "data" ? { ...n, config: { ...n.config, dataset_id: datasetId } } : n)),
+  };
+}
+
+export function ReviewView({ id, project }: { id: string; project?: string | null }) {
   const { t, num } = useI18n();
   const { toast } = useToast();
   const router = useRouter();
@@ -216,7 +228,18 @@ export function ReviewView({ id }: { id: string }) {
     try {
       await flushDeletes();
       const ds = await api<DatasetOut>(`${base}/export`, { method: "POST" });
-      router.push(`/runs/new?dataset=${encodeURIComponent(ds.id)}`);
+      if (project) {
+        router.push(`/projects/${encodeURIComponent(project)}?dataset=${encodeURIComponent(ds.id)}`);
+        return;
+      }
+      // No project yet: make one from the same goal, with this file in its data step, and open it.
+      const wf = await api<WorkflowOut>("/api/workflows", {
+        method: "POST", body: JSON.stringify({ name: build!.name, template_id: build!.goal }),
+      });
+      await api<WorkflowOut>(`/api/workflows/${encodeURIComponent(wf.id)}`, {
+        method: "PUT", body: JSON.stringify({ graph: withDataset(wf, ds.id) }),
+      });
+      router.push(`/projects/${encodeURIComponent(wf.id)}`);
     } catch (e) {
       toast(e instanceof ApiError ? t(e.message) : t("The training file could not be made. Please try again."), "err");
       setExporting(false);
@@ -278,8 +301,9 @@ export function ReviewView({ id }: { id: string }) {
   }
 
   const back = (
-    <Link href={`/data/${id}`} className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-neutral-500 hover:text-neutral-900">
-      <IconArrowLeft size={15} />{build.name}
+    <Link href={project ? `/data/${id}?project=${encodeURIComponent(project)}` : `/data/${id}`} title={build.name}
+      className="inline-flex w-fit max-w-full items-center gap-1.5 text-[13px] font-medium text-neutral-500 hover:text-neutral-900">
+      <IconArrowLeft size={15} className="shrink-0" /><span className="truncate">{build.name}</span>
     </Link>
   );
 
@@ -317,7 +341,7 @@ export function ReviewView({ id }: { id: string }) {
           <>
             <Shortcuts />
             <Button variant="primary" onClick={exportAndTrain} loading={exporting} disabled={tooFew}>
-              <IconListCheck />{t("Use these examples to train")}
+              <IconListCheck />{project ? t("Use these examples to train") : t("Use in a new project")}
             </Button>
           </>
         }
@@ -363,14 +387,14 @@ export function ReviewView({ id }: { id: string }) {
                     : "Every example was deleted.")}
             </EmptyState>
           ) : (
-            <table className="w-full table-fixed border-collapse text-left">
-              <colgroup>
+            <table className="w-full border-collapse text-left max-sm:block sm:table-fixed">
+              <colgroup className="max-sm:hidden">
                 <col className="w-12" /><col /><col className="hidden w-56 md:table-column" /><col className="w-[204px]" />
               </colgroup>
               <thead className="sr-only">
                 <tr><th>{t("Number")}</th><th>{t("Conversation")}</th><th>{t("Notes")}</th><th>{t("Actions")}</th></tr>
               </thead>
-              <tbody>
+              <tbody className="max-sm:block">
                 {items.map((ex, i) => (
                   <ExampleRow key={ex.id} example={ex} n={offset + i + 1} active={active === i} editing={editing === ex.id}
                     moreCost={cost} fresh={fresh.has(ex.id)}

@@ -3,7 +3,7 @@
 Keep both in step: test_m3_contracts checks the field names of every model below against the TS file.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -61,6 +61,15 @@ class DatasetOut(BaseModel):
     format: DataFormat
     n_examples: int
     n_tokens: int
+    created_at: datetime | None = None  # shown next to the name in training-file pickers
+
+    @classmethod
+    def of(cls, ds) -> "DatasetOut":
+        made = ds.created_at
+        if made is not None and made.tzinfo is None:
+            made = made.replace(tzinfo=UTC)  # SQLite gives back naive UTC times
+        return cls(id=ds.id, filename=ds.filename, format=ds.format, n_examples=ds.n_examples, n_tokens=ds.n_tokens,
+                   created_at=made)
 
 class RunChoices(BaseModel):
     """What a person chose for a training (the simple form or the canvas). Autopilot fills in everything left Auto."""

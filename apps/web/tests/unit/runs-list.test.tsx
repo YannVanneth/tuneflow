@@ -14,7 +14,11 @@ describe("runs list refresh", () => {
     vi.useFakeTimers();
     down = false;
     calls = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => { calls++; return down ? json({ detail: "x" }, 502) : json(RUN_LIST); }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/runs/limits") return json({ run_max_spend_usd: 5, remaining_budget_usd: 20, demo_gpu: false });
+      calls++;
+      return down ? json({ detail: "x" }, 502) : json(RUN_LIST);
+    }));
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });

@@ -159,19 +159,23 @@ describe("review screen", () => {
       ? json({ items: EXAMPLES, total: 4 })
       : json({ ...BUILD_REVIEWING, n_examples: 4, n_test: 1, n_flagged: 2 }))));
     await start();
-    expect(screen.getByRole("button", { name: "Use these examples to train" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use in a new project" })).toBeDisabled();
     expect(screen.getByText("You need at least 10 examples to train. You have 4.")).toBeInTheDocument();
   });
 
-  it("export goes to a new training with the dataset chosen", async () => {
+  it("export goes to a new project with the dataset chosen (never the simple form)", async () => {
     const f = fetch as unknown as ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
     const inner = f.getMockImplementation()!;
+    const wf = { id: "wf_new", name: "Support handbook", template_id: "support_bot", n_runs: 0, last_run_id: null, owner_name: "",
+      created_at: "", updated_at: "", graph: { nodes: [{ id: "n1", type: "data", position: { x: 0, y: 0 }, config: {} }], edges: [] } };
     f.mockImplementation(async (url: string, init: RequestInit = {}) => (url.endsWith("/export")
       ? json({ id: "ds_77", filename: "support.jsonl", format: "chat", n_examples: 588, n_tokens: 1 })
+      : url.startsWith("/api/workflows") ? json(wf)
       : inner(url, init)));
     await start();
-    fireEvent.click(screen.getByRole("button", { name: "Use these examples to train" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use in a new project" }));
     await wait();
-    expect(push).toHaveBeenCalledWith("/runs/new?dataset=ds_77");
+    expect(push).toHaveBeenCalledWith("/projects/wf_new");
+    expect(push).not.toHaveBeenCalledWith(expect.stringContaining("/runs/new"));
   });
 });

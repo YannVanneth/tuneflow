@@ -2,7 +2,7 @@
 
 // Small shared building blocks in the app's design language.
 
-import { IconAlertCircle, IconCheck, IconX } from "@tabler/icons-react";
+import { IconAlertCircle, IconCheck, IconSearch, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Children, createContext, forwardRef, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -95,6 +95,44 @@ export const inputClass =
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...props }, ref) {
   return <input ref={ref} className={cn(inputClass, className)} {...props} />;
 });
+
+/** A search field for a list: a magnifier, a plain label for screen readers, and an × to clear it. */
+export function SearchBox({ label, value, onChange, placeholder, className }: {
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string; className?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={cn("relative w-full sm:max-w-xs", className)}>
+      <IconSearch aria-hidden size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-neutral-400" />
+      <input type="search" aria-label={label} value={value} placeholder={placeholder ?? label} onChange={(e) => onChange(e.target.value)}
+        className={cn(inputClass, "pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden")} />
+      {value && (
+        <button type="button" aria-label={t("Clear search")} onClick={() => onChange("")}
+          className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
+          <IconX size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A row of choices where exactly one is on (e.g. a status filter): radio buttons that look like tabs. */
+export function Segmented<V extends string>({ label, value, options, onChange, className }: {
+  label: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; className?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label}
+      className={cn("flex max-w-full flex-wrap gap-1 rounded-xl border border-neutral-200 bg-white p-1 shadow-sm", className)}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
+          className={cn("inline-flex h-7 items-center rounded-lg px-2.5 text-[13px] font-semibold transition-colors",
+            value === o.value ? "bg-brand-600 text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900")}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 type Opt = { value: string; label: React.ReactNode; text: string; disabled: boolean };
 
@@ -307,7 +345,7 @@ export function PageHeader({ title, description, actions }: { title: React.React
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight text-neutral-900">{title}</h1>
+        <h1 className="min-w-0 text-xl font-semibold tracking-tight text-neutral-900 [overflow-wrap:anywhere]">{title}</h1>
         {description && <p className="max-w-2xl text-sm text-neutral-500">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

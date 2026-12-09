@@ -44,7 +44,7 @@ export type FileState =
 
 /** Drag a .jsonl file here or choose one; shows upload progress, then a summary or the plain error. */
 export function FileDrop({ state, onFile }: { state: FileState; onFile: (f: File) => void }) {
-  const { t, num } = useI18n();
+  const { t, num, lang } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const choose = () => input.current?.click();
@@ -75,8 +75,11 @@ export function FileDrop({ state, onFile }: { state: FileState; onFile: (f: File
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3.5">
         <IconCircleCheckFilled size={26} className="shrink-0 text-emerald-600" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-semibold text-neutral-900">{d.filename}</span>
-          <span className="text-[13px] text-emerald-800">{t(what, { n: num(d.n_examples.toLocaleString("en-US")) })}</span>
+          <span className="truncate text-sm font-semibold text-neutral-900" title={d.filename}>{d.filename}</span>
+          <span className="text-[13px] text-emerald-800">
+            {t(what, { n: num(d.n_examples.toLocaleString("en-US")) })}
+            {d.created_at && <> · {t("Made {date}", { date: new Date(d.created_at).toLocaleDateString(lang === "km" ? "km-KH" : "en-US", { day: "numeric", month: "short", year: "numeric" }) })}</>}
+          </span>
         </div>
         <Button size="sm" onClick={choose}>{t("Choose another file")}</Button>
         {picker}

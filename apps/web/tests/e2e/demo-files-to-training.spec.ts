@@ -4,10 +4,10 @@ import { ADMIN, signIn } from "./helpers";
 
 // Runs after setup.spec, against the REAL API in demo mode (playwright.config.ts sets TUNEFLOW_DEMO_GPU=1, which
 // also turns on the demo AI): no route is mocked. The demo AI writes the examples from the file's own sentences and
-// the API simulates the GPU, so the whole path from a document to a finished training needs no key and costs nothing.
+// the API simulates the GPU, so the whole path from a document to a project ready to train needs no key and costs nothing.
 const HANDBOOK = join(__dirname, "../fixtures/staff-handbook.md");
 
-test("demo: from a document to examples, checked, exported and trained", async ({ page }) => {
+test("demo: from a document to examples, checked, and put into a new project", async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, ADMIN);
   // Saving is required, so Hugging Face must be connected. Demo mode only pretends to upload: this token never leaves.
@@ -36,7 +36,7 @@ test("demo: from a document to examples, checked, exported and trained", async (
   await page.getByRole("button", { name: /^Make examples/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Make examples/ }).click();
   await expect(page.getByText(/\d+ examples are ready to check/)).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("link", { name: /Check your examples/ }).click();
+  await page.getByRole("link", { name: /Check your examples/ }).first().click();
   await expect(page).toHaveURL(`${buildUrl}/review`);
 
   // Review: like one example, keep another for testing.
@@ -50,24 +50,18 @@ test("demo: from a document to examples, checked, exported and trained", async (
   await testRow.getByRole("button", { name: "Test question" }).click();
   await expect(testRow.getByRole("button", { name: "Test question" })).toHaveAttribute("aria-pressed", "true");
 
-  // Export: the new-training form opens with the made file already chosen.
-  await page.getByRole("button", { name: "Use these examples to train" }).click();
-  await expect(page).toHaveURL(/\/runs\/new\?dataset=ds_[0-9a-f]+$/);
-  await expect(page.getByText(/\d+ conversations, ready/)).toBeVisible();
+  // Export: with no project yet, the examples go into a new project made from the same goal, file filled in.
+  // (Starting a project is covered end to end by demo-project-to-training.spec.)
+  await page.getByRole("button", { name: "Use in a new project" }).click();
+  await expect(page).toHaveURL(/\/projects\/wf_[0-9a-f]+$/);
+  const projectId = new URL(page.url()).pathname.split("/").pop()!;
+  const project = await (await page.request.get(`/api/workflows/${projectId}`)).json();
+  expect(project.template_id).toBe("answer_questions");
+  const data = project.graph.nodes.find((n: { type: string }) => n.type === "data");
+  expect(data.config.dataset_id).toMatch(/^ds_[0-9a-f]+$/);
 
-  // Start the training on the simulated GPU.
-  await page.getByRole("radio", { name: /Small & cheap/ }).click();
-  await page.getByRole("radio", { name: /Quick/ }).click();
-  await page.getByLabel("Hugging Face repo").fill("demo-team/staff-handbook-bot");
-  const start = page.getByRole("button", { name: /^Start training \(\$\d+\.\d\d\)$/ });
-  await expect(start).toBeEnabled({ timeout: 15_000 });
-  await start.click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Give it a name").fill("Staff handbook bot");
-  await dialog.getByRole("button", { name: /Yes, start/ }).click();
-
-  // The run goes all the way to done.
-  await expect(page).toHaveURL(/\/runs\/run_[0-9a-f]+$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Staff handbook bot" })).toBeVisible();
-  await expect(page.getByText("Your AI is ready")).toBeVisible({ timeout: 180_000 });
+  // Exporting again reuses the same training file instead of making a copy (GitHub issue #27).
+  const buildId = new URL(buildUrl).pathname.split("/").pop()!;
+  const again = await (await page.request.post(`/api/builds/${buildId}/export`)).json();
+  expect(again.id).toBe(data.config.dataset_id);
 });

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { ExampleOut } from "@/lib/builds-types";
 import { BUILD_REVIEWING, EXAMPLES } from "../fixtures/builds";
+import { WORKFLOW } from "../fixtures/workflows";
 import { ADMIN, signIn } from "./helpers";
 
 // Runs after setup.spec (Playwright project dependency). Every /api/builds call is mocked with the shared fixtures,
@@ -96,9 +97,17 @@ test("review, edit, like, mark test, export goes to new training", async ({ page
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("Customer (turn 1)")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Use these examples to train" }).click();
-  await expect(page).toHaveURL(/\/runs\/new\?dataset=ds_review$/);
+  // No project yet: the examples go into a new project made from the same goal, with the file filled in.
+  let saved: { graph: { nodes: { type: string; config: Record<string, unknown> }[] } } | null = null;
+  await page.route("**/api/workflows", (r) => r.fulfill({ status: 201, json: { ...WORKFLOW, id: "wf_review" } }));
+  await page.route("**/api/workflows/wf_review", (r) => {
+    if (r.request().method() === "PUT") saved = r.request().postDataJSON();
+    return r.fulfill({ json: { ...WORKFLOW, id: "wf_review" } });
+  });
+  await page.getByRole("button", { name: "Use in a new project" }).click();
+  await expect(page).toHaveURL(/\/projects\/wf_review$/);
   expect(seen.some((c) => c.method === "POST" && c.path.endsWith("/export"))).toBe(true);
+  expect(saved!.graph.nodes.find((n) => n.type === "data")!.config.dataset_id).toBe("ds_review");
 });
 
 test("deleting an example can be undone", async ({ page }) => {
