@@ -305,3 +305,44 @@ def test_gdrive_error_body_is_redacted_before_it_is_cut(ctx, files, monkeypatch,
             )
     assert "401" in exc.value.detail
     no_secret_part(token, exc.value.detail)
+
+
+def _adapter(tmp_path):
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text("{}")
+    return adapter
+
+
+def test_hf_puts_the_adapter_in_a_subfolder_next_to_a_merged_model(
+    ctx, files, monkeypatch, tmp_path
+):
+    """Both at the root would make from_pretrained load base+adapter, not the merged weights."""
+    FakeHfApi.instances = []
+    monkeypatch.setattr(hf_mod, "HfApi", FakeHfApi)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_secret_value")
+    merged = files[0]
+    ctx.merged_dir, ctx.adapter_dir = merged, _adapter(tmp_path)
+
+    get_uploader("hf_hub").upload(
+        ctx, out(type="hf_hub", repo_id="a/b", token_env="TF_HF_TOKEN"), [merged, ctx.adapter_dir]
+    )
+
+    [api] = FakeHfApi.instances
+    folders = {c[1]["folder_path"]: c[1].get("path_in_repo") for c in api.calls[1:]}
+    assert folders[str(merged)] in (None, "", ".")
+    assert folders[str(ctx.adapter_dir)] == "adapter"
+
+
+def test_hf_adapter_only_run_keeps_the_adapter_at_the_root(ctx, monkeypatch, tmp_path):
+    FakeHfApi.instances = []
+    monkeypatch.setattr(hf_mod, "HfApi", FakeHfApi)
+    monkeypatch.setenv("TF_HF_TOKEN", "hf_secret_value")
+    ctx.merged_dir, ctx.adapter_dir = None, _adapter(tmp_path)
+
+    get_uploader("hf_hub").upload(
+        ctx, out(type="hf_hub", repo_id="a/b", token_env="TF_HF_TOKEN"), [ctx.adapter_dir]
+    )
+
+    [api] = FakeHfApi.instances
+    assert api.calls[1][1].get("path_in_repo") in (None, "", ".")
