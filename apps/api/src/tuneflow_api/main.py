@@ -50,6 +50,7 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
     app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan, root_path="")
     install_error_handlers(app)
     install_tunnel_gate(app)
+    datasets.install_upload_limit(app)
     app.state.login_limiter = LoginLimiter()
 
     for module in (setup, auth, settings, users, admin):

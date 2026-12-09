@@ -492,3 +492,53 @@ def test_estimate_holds_back_other_active_runs_like_limits(client, app, data_dir
         assert est["fits_monthly_budget"] == (est["usd_high"] <= free)
     finally:
         app.dependency_overrides.clear()
+
+
+# --- #10 uploading a training file never blocks the server, and stops at the size limit ------------
+
+
+TOO_BIG = "The file is bigger than 200 MB. Upload a smaller file."
+
+
+def test_upload_over_the_size_limit_is_413_and_leaves_nothing(client, data_dir, monkeypatch):
+    from tuneflow_api.routers import datasets
+
+    monkeypatch.setattr(datasets, "MAX_BYTES", 1000)
+    monkeypatch.setattr(datasets, "CHUNK", 100)
+    setup_admin(client)
+    r = upload(client, "\n".join(chat_line(f"q{i}", f"a{i}") for i in range(50)) + "\n")
+    assert r.status_code == 413 and r.json()["detail"] == TOO_BIG
+    assert list((data_dir / "datasets").glob("*")) == []
+
+
+def test_upload_parses_the_file_off_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    from tuneflow_api.routers import datasets
+
+    seen: list[bool] = []
+    real = datasets.check_lines
+
+    def spy(path):
+        try:
+            asyncio.get_running_loop()
+            seen.append(True)  # on the event loop: every other request would wait
+        except RuntimeError:
+            seen.append(False)
+        return real(path)
+
+    monkeypatch.setattr(datasets, "check_lines", spy)
+    setup_admin(client)
+    assert upload(client, chat_line() + "\n").status_code == 201
+    assert seen == [False]
+
+
+def test_upload_declared_too_big_is_refused_before_reading_it(client, monkeypatch):
+    from tuneflow_api.routers import datasets
+
+    monkeypatch.setattr(datasets, "MAX_BYTES", 10)
+    monkeypatch.setattr(datasets, "MULTIPART_SLACK", 0)
+    setup_admin(client)
+    r = client.post("/api/datasets", content=b"x" * 50,
+                    headers={"content-type": "multipart/form-data; boundary=zz"})
+    assert r.status_code == 413 and r.json()["detail"] == TOO_BIG

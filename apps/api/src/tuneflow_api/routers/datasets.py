@@ -5,9 +5,11 @@ import json
 import os
 import secrets
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from tuneflow_api.auth import CurrentUser, DbSession
 from tuneflow_api.models import Dataset
@@ -140,6 +142,42 @@ def check_lines(path: Path) -> tuple[str, int, int]:
     return fmt, n, chars
 
 
+MULTIPART_SLACK = 64 * 1024  # the multipart wrapping around the file is small
+TOO_BIG = "The file is bigger than 200 MB. Upload a smaller file."
+
+
+class TooBig(Exception):
+    pass
+
+
+def _save_and_check(src: BinaryIO, tmp: Path, final: Path) -> tuple[str, int, int]:
+    """Copy the upload to disk with a running size limit, check every line, then move it into place.
+    Blocking work (up to 200 MB of disk and JSON): the route runs it in a worker thread."""
+    size = 0
+    with tmp.open("wb") as out:
+        while chunk := src.read(CHUNK):
+            size += len(chunk)
+            if size > MAX_BYTES:
+                raise TooBig
+            out.write(chunk)
+    fmt, n_examples, chars = check_lines(tmp)
+    os.replace(tmp, final)
+    return fmt, n_examples, chars
+
+
+def install_upload_limit(app: FastAPI) -> None:
+    """Refuse an upload that says it is too big before its body is read (the form is parsed, and so the
+    whole file received, before the route runs). The route also counts while copying, in case it lies."""
+
+    @app.middleware("http")
+    async def _limit(request: Request, call_next):
+        declared = request.headers.get("content-length", "")
+        if (request.method == "POST" and request.url.path == router.prefix and declared.isdigit()
+                and int(declared) > MAX_BYTES + MULTIPART_SLACK):
+            return JSONResponse(status_code=413, content={"detail": TOO_BIG})
+        return await call_next(request)
+
+
 @router.post("", status_code=201, response_model=DatasetOut)
 async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, db: DbSession):
     folder = Path(request.app.state.data_dir) / "datasets"
@@ -148,18 +186,11 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
     final = folder / f"{ds_id}.jsonl"
     tmp = folder / f".{ds_id}.upload"
     try:
-        size = 0
-        with tmp.open("wb") as out:
-            while chunk := await file.read(CHUNK):
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise HTTPException(400, "The file is bigger than 200 MB. Upload a smaller file.")
-                out.write(chunk)
-        try:
-            fmt, n_examples, chars = check_lines(tmp)
-        except BadRow as exc:
-            raise HTTPException(400, str(exc)) from None
-        os.replace(tmp, final)
+        fmt, n_examples, chars = await run_in_threadpool(_save_and_check, file.file, tmp, final)
+    except TooBig:
+        raise HTTPException(413, TOO_BIG) from None
+    except BadRow as exc:
+        raise HTTPException(400, str(exc)) from None
     finally:
         tmp.unlink(missing_ok=True)
 
