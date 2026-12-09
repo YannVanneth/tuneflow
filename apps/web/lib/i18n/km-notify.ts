@@ -45,4 +45,10 @@ export const KM_NOTIFY: Record<string, string> = {
     "អាសយដ្ឋាននេះចង្អុលទៅបណ្តាញឯកជន ឬក្នុងមូលដ្ឋាន ហើយមិនអាចប្រើបានទេ។",
   "Telegram is not set up yet. Ask your admin to add a Telegram bot token in Settings.":
     "Telegram មិនទាន់បានរៀបចំនៅឡើយទេ។ សូមឱ្យអ្នកគ្រប់គ្រងបន្ថែម Telegram bot token នៅក្នុងការកំណត់។",
+  // Admin Telegram settings card
+  "Telegram bot token": "សោ Telegram bot",
+  "In Telegram, talk to @BotFather, send /newbot, copy the token":
+    "នៅក្នុង Telegram សូមជជែកជាមួយ @BotFather ផ្ញើ /newbot រួចចម្លងសោ",
+  "Lets your team receive training alerts on Telegram. You can add this later.":
+    "អនុញ្ញាតឱ្យក្រុមអ្នកទទួលការជូនដំណឹងអំពីការបង្វឹកតាម Telegram។ អ្នកអាចបន្ថែមពេលក្រោយ។",
 };

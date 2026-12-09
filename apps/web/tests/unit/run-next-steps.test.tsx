@@ -51,23 +51,89 @@ describe("run page next steps", () => {
     expect(hrefs()).not.toContain("/runs/new");
   });
 
-  it("a finished run says what next: where it was saved and train again", async () => {
+  it("a finished run says what next: where it was saved, compare answers, and train again", async () => {
     await show({ ...RUN_READY, project_id: "wf_9c1e", project_name: "Support helper" });
     const next = screen.getByRole("region", { name: "What next" });
+    expect(within(next).getByRole("link", { name: /Compare answers/ })).toHaveAttribute("href", `/runs/${RUN_READY.id}/compare`);
     expect(within(next).getByRole("link", { name: /Train again/ })).toHaveAttribute("href", "/projects/wf_9c1e");
     expect(within(next).getByRole("link", { name: /my-team\/support-bot/ }))
       .toHaveAttribute("href", "https://huggingface.co/my-team/support-bot");
     expect(within(next).queryByText(/Coming soon/)).toBeNull();
   });
 
+  it("a failed run does not show Compare answers or Run it on my computer", async () => {
+    await show({ ...RUN_FAILED, project_id: "wf_9c1e", project_name: "Support helper" });
+    expect(screen.queryByRole("link", { name: /Compare answers/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Run it on my computer" })).toBeNull();
+  });
+
   it("a finished run without a project starts a new one to train again", async () => {
     await show({ ...RUN_READY, project_id: null, project_name: null });
     const next = screen.getByRole("region", { name: "What next" });
+    expect(within(next).getByRole("link", { name: /Compare answers/ })).toHaveAttribute("href", `/runs/${RUN_READY.id}/compare`);
     expect(within(next).getByRole("link", { name: /Train again/ })).toHaveAttribute("href", "/projects/new");
   });
 
   it("the failure heading is translated in Khmer", async () => {
     await show({ ...RUN_FAILED, project_id: null }, "km");
     expect(screen.queryByText("The GPU ran out of memory")).toBeNull();
+  });
+
+  it("hides Run it on my computer when no downloadable GGUF file was saved", async () => {
+    await show({
+      ...RUN_READY,
+      artifacts: [{ kind: "gguf", uri: "/workspace/out/model-q4_k_m.gguf", size_bytes: 2_000_000_000, meta: {} }],
+    });
+    expect(screen.queryByRole("region", { name: "Run it on my computer" })).toBeNull();
+  });
+
+  it("shows Run it on my computer for a Hugging Face file with Ollama and LM Studio steps and no GGUF jargon", async () => {
+    await show(RUN_READY);
+    const card = screen.getByRole("region", { name: "Run it on my computer" });
+    expect(within(card).getByRole("link", { name: /my-team\/support-bot/ }))
+      .toHaveAttribute("href", "https://huggingface.co/my-team/support-bot");
+    expect(card.textContent).toContain("ollama create");
+    expect(card.textContent).toContain("ollama run");
+    expect(card.textContent).toContain("LM Studio");
+    expect(card.textContent).not.toMatch(/\bGGUF\b/i);
+  });
+
+  it("shows Run it on my computer for a Google Drive file", async () => {
+    await show({
+      ...RUN_READY,
+      hf_repo: null,
+      artifacts: [
+        {
+          kind: "gguf",
+          uri: "https://drive.google.com/drive/folders/folder123",
+          size_bytes: 2_100_000_000,
+          meta: { output: "gdrive(root)", quant: "q4_k_m" },
+        },
+      ],
+    });
+    const card = screen.getByRole("region", { name: "Run it on my computer" });
+    expect(within(card).getByRole("link", { name: /Google Drive/i }))
+      .toHaveAttribute("href", "https://drive.google.com/drive/folders/folder123");
+    expect(card.textContent).toContain("ollama create");
+    expect(card.textContent).toContain("LM Studio");
+  });
+
+  it("shows the recorded Modelfile text when the run saved one", async () => {
+    const modelfileText = 'FROM ./model-q4_k_m.gguf\n\nPARAMETER stop "<|eot_id|>"\n';
+    await show({
+      ...RUN_READY,
+      artifacts: [
+        ...RUN_READY.artifacts,
+        {
+          kind: "modelfile",
+          uri: "https://huggingface.co/my-team/support-bot",
+          size_bytes: modelfileText.length,
+          meta: { content: modelfileText },
+        },
+      ],
+    });
+    const card = screen.getByRole("region", { name: "Run it on my computer" });
+    expect(card.textContent).toContain('PARAMETER stop "<|eot_id|>"');
+    expect(card.textContent).toContain("ollama create");
   });
 });

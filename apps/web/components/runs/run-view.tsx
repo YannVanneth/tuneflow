@@ -5,7 +5,7 @@
 // "Show technical details".
 
 import {
-  IconAlertTriangle, IconArrowLeft, IconChevronDown, IconCloudUpload, IconCpu, IconDownload,
+  IconAlertTriangle, IconArrowLeft, IconChevronDown, IconCloudUpload, IconColumns2, IconCpu, IconDownload,
   IconExternalLink, IconInfoCircle, IconPlayerStop, IconRefresh, IconWifiOff,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -23,6 +23,7 @@ import { etaInWords, fileSize, isFinal, money } from "./format";
 import { LossChart } from "./loss-chart";
 import { PhaseTimeline } from "./phase-timeline";
 import { DemoBanner } from "./demo-banner";
+import { RunLocallyCard } from "./run-locally-card";
 import { useRun } from "./use-run";
 import { useRunLimits } from "./use-run-limits";
 
@@ -215,7 +216,10 @@ function WhatNext({ run }: { run: RunDetail }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
           <p className="text-xs text-neutral-500">{t("Change the examples or the steps, then train again. You see the price first.")}</p>
-          <LinkButton href={again} variant="secondary"><IconRefresh />{t("Train again")}</LinkButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <LinkButton href={`/runs/${run.id}/compare`} variant="primary"><IconColumns2 />{t("Compare answers")}</LinkButton>
+            <LinkButton href={again} variant="secondary"><IconRefresh />{t("Train again")}</LinkButton>
+          </div>
         </div>
       </section>
     </Card>
@@ -423,8 +427,9 @@ export function RunView({ id }: { id: string }) {
             {!final ? <LiveCard run={run} onStopped={replace} /> : run.status === "ready" ? <ReadyCard run={run} /> : <EndedCard run={run} />}
           </motion.div>
           {run.status === "ready" && (
-            <motion.div {...fx(1)}>
+            <motion.div {...fx(1)} className="flex flex-col gap-5">
               <WhatNext run={run} />
+              <RunLocallyCard run={run} />
             </motion.div>
           )}
           <motion.div {...fx(1)}>

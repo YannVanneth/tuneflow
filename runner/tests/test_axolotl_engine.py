@@ -520,3 +520,102 @@ def test_merge_folds_adapter_and_saves_to_out_dir(tmp_path: Path, monkeypatch):
     assert out == tmp_path / "merged"
     merged_model.save_pretrained.assert_called_once_with(str(tmp_path / "merged"))
     fake_tok.save_pretrained.assert_called_once_with(str(tmp_path / "merged"))
+
+
+def test_train_terminates_subprocess_when_reporter_raises(tmp_path: Path, monkeypatch):
+    fake_script = tmp_path / "fake_long_running.py"
+    fake_script.write_text(
+        """
+import time
+print("starting training", flush=True)
+time.sleep(60)
+""",
+        encoding="utf-8",
+    )
+
+    spawned: list = []
+    real_popen = axolotl_engine.subprocess.Popen
+
+    def spy_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    class ExplodingReporter(RecordingReporter):
+        def log(self, line: str, level: str = "info") -> None:
+            raise RuntimeError("reporter exploded")
+
+    monkeypatch.setattr(axolotl_engine, "gpu_count", lambda: 1)
+    monkeypatch.setattr(axolotl_engine.subprocess, "Popen", spy_popen)
+    monkeypatch.setattr(
+        axolotl_engine,
+        "build_command",
+        lambda config_path, num_gpus: [sys.executable, str(fake_script), str(config_path)],
+    )
+
+    ctx, _ = _ctx(tmp_path, make_spec())
+    ctx.reporter = ExplodingReporter()
+
+    with pytest.raises(RuntimeError, match="reporter exploded"):
+        AxolotlEngine().train(ctx)
+
+    assert len(spawned) == 1
+    assert spawned[0].poll() is not None
+
+
+def test_train_kills_subprocess_if_terminate_times_out(tmp_path: Path, monkeypatch):
+    fake_script = tmp_path / "fake_stubborn.py"
+    fake_script.write_text(
+        """
+import signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print("ignoring sigterm", flush=True)
+time.sleep(60)
+""",
+        encoding="utf-8",
+    )
+
+    spawned: list = []
+    killed = {"called": False}
+    real_popen = axolotl_engine.subprocess.Popen
+
+    def spy_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        orig_wait = proc.wait
+        orig_kill = proc.kill
+
+        def fast_wait(timeout=None):
+            if timeout is not None:
+                return orig_wait(timeout=0.05)
+            return orig_wait()
+
+        def spy_kill():
+            killed["called"] = True
+            return orig_kill()
+
+        proc.wait = fast_wait  # type: ignore[method-assign]
+        proc.kill = spy_kill  # type: ignore[method-assign]
+        spawned.append(proc)
+        return proc
+
+    class ExplodingReporter(RecordingReporter):
+        def log(self, line: str, level: str = "info") -> None:
+            raise RuntimeError("reporter boom")
+
+    monkeypatch.setattr(axolotl_engine, "gpu_count", lambda: 1)
+    monkeypatch.setattr(axolotl_engine.subprocess, "Popen", spy_popen)
+    monkeypatch.setattr(
+        axolotl_engine,
+        "build_command",
+        lambda config_path, num_gpus: [sys.executable, str(fake_script), str(config_path)],
+    )
+
+    ctx, _ = _ctx(tmp_path, make_spec())
+    ctx.reporter = ExplodingReporter()
+
+    with pytest.raises(RuntimeError, match="reporter boom"):
+        AxolotlEngine().train(ctx)
+
+    assert len(spawned) == 1
+    assert killed["called"] is True
+    assert spawned[0].poll() is not None

@@ -3,7 +3,7 @@
 // The left sidebar: logo, navigation (Admin only for admins), language switch and the signed-in person with Sign out.
 // 264px wide, folds to a 68px rail with Ctrl+B. On small screens a top bar opens the same menu as a drawer.
 
-import { IconDatabase, IconFolders, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMenu2, IconPlayerPlay, IconSettings, IconUsers, IconX } from "@tabler/icons-react";
+import { IconBell, IconDatabase, IconFolders, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconMenu2, IconPlayerPlay, IconSettings, IconUsers, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,6 +27,9 @@ const MAIN: NavItem[] = [
 const ADMIN: NavItem[] = [
   { href: "/admin/settings", label: "Settings", icon: <IconSettings /> },
   { href: "/admin/team", label: "Team", icon: <IconUsers /> },
+];
+const ACCOUNT: NavItem[] = [
+  { href: "/account/notifications", label: "Notifications", icon: <IconBell /> },
 ];
 
 function NavLink({ item, open, onClick }: { item: NavItem; open: boolean; onClick?: () => void }) {
@@ -59,6 +62,9 @@ function SidebarContent({ open, onNavigate }: { open: boolean; onNavigate?: () =
         )}
       </nav>
       <div className="mt-auto flex flex-col gap-3">
+        <div className="flex flex-col gap-0.5">
+          {ACCOUNT.map((i) => <NavLink key={i.href} item={i} open={open} onClick={onNavigate} />)}
+        </div>
         {open && <LangToggle className="self-start" />}
         <div className={cn("flex items-center gap-2 rounded-xl border border-neutral-200 bg-white p-2 shadow-sm", !open && "flex-col border-0 bg-transparent p-0 shadow-none")}>
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-500/15 text-xs font-bold text-brand-700" aria-hidden>
