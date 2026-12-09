@@ -101,6 +101,8 @@ def run(
             _err(f"{exc.code}: {exc.detail}")
             raise typer.Exit(2) from None
 
+        # Absolute, so stages can turn paths into file:// URIs (as_uri() needs that).
+        workdir = workdir.resolve()
         workdir.mkdir(parents=True, exist_ok=True)
         ctx = RunContext(spec=job, workdir=workdir, reporter=reporter)
         previous = _cancel_on_sigterm()

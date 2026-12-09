@@ -38,7 +38,7 @@ def compare(ctx: RunContext) -> None:
             f"for {len(questions)} questions",
         )
 
-    out = ctx.workdir / "compare" / "compare.json"
+    out = (ctx.workdir / "compare" / "compare.json").resolve()
     rows = [
         {"question": q, "before": b, "after": a}
         for q, b, a in zip(questions, before, after, strict=True)

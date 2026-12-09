@@ -116,3 +116,11 @@ def test_compare_rejects_mismatched_answer_count(tmp_path):
     with pytest.raises(RunnerError) as err:
         compare(ctx)
     assert err.value.code == "unknown"
+
+
+def test_compare_works_with_a_relative_workdir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    ctx = make_ctx(Path("work"), (DATA / "questions.jsonl").as_uri())
+    compare(ctx)
+    [artifact] = [e for e in ctx.reporter.events if e[0] == "artifact"]
+    assert artifact[2] == (tmp_path / "work/compare/compare.json").as_uri()
