@@ -1,4 +1,5 @@
 // Khmer for the UI, keyed by the English text. A key missing here shows in English (never blank, never the key name).
+import { KM_ASSISTANT } from "./km-assistant";
 import { KM_AUTOPILOT } from "./km-autopilot";
 import { KM_BUILDS } from "./km-builds";
 import { KM_CANVAS } from "./km-canvas";
@@ -15,6 +16,7 @@ export const KM: Record<string, string> = {
   ...KM_CANVAS,
   ...KM_PROJECTS,
   ...KM_AUTOPILOT,
+  ...KM_ASSISTANT,
   Settings: "ការកំណត់",
   Projects: "គម្រោង",
   Runs: "ការបង្វឹក",

@@ -23,7 +23,7 @@ from tuneflow_api.routers import build_examples, builds
 from tuneflow_api.routers import workflows as workflow_routes
 from tuneflow_api.runs import create
 from tuneflow_api.runs.errors import describe
-from tuneflow_api.workflows import check, compile, validate
+from tuneflow_api.workflows import assistant, check, compile, validate
 from tuneflow_api.workflows.registry import NODE_TYPES, TEMPLATES
 
 LIST = Path(__file__).resolve().parents[2] / "web" / "tests" / "fixtures" / "server-strings.json"
@@ -96,6 +96,20 @@ def registry_text() -> list[str]:
     return list(dict.fromkeys(s for s in out if s))
 
 
+def assistant_sentences() -> list[str]:
+    """What the AI helper says on its own: its errors, why an edit was dropped, and the demo helper's replies.
+    (The connected AI's own replies are free text, in the person's language.)"""
+    a = assistant
+    out = [*a.ASSISTANT_ERRORS.values(),
+           a.DROP_UNKNOWN_STEP, a.DROP_NOT_ON_STEP, a.DROP_NOT_ALLOWED, a.DROP_ONLY_ONE, a.DROP_NOT_YOUR_FILE,
+           a.DROP_BAD_NAME, a.DROP_BROKEN, a.DROP_EMPTY,
+           template(a.drop_over_limit(A), cap="1,111.11"), template(a.dropped_note(1111), n="1111"),
+           a.DEMO_CHEAPER, a.DEMO_FASTER, a.DEMO_BETTER, a.DEMO_HF, a.DEMO_HF_NAME, a.DEMO_LAPTOP, a.DEMO_RENAME,
+           a.DEMO_HELP, template(a.demo_spend_reply(A), usd="1,111.11"),
+           a.demo_draft_reply("{goal}")]
+    return list(dict.fromkeys(out))
+
+
 def server_strings() -> dict[str, list[str]]:
     routes = [build_examples.NOT_FOUND, build_examples.EXAMPLE_NOT_FOUND, build_examples.NO_TEXT,
               build_examples.BUSY, build_examples.NOT_REVIEWING, build_examples.BAD_TURNS,
@@ -107,6 +121,7 @@ def server_strings() -> dict[str, list[str]]:
         "autopilot": list(SENTENCES.values()),
         "projects": project_sentences(),
         "canvas_registry": registry_text(),
+        "assistant": assistant_sentences(),
     }
 
 

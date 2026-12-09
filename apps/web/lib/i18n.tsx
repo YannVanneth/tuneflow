@@ -10,6 +10,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { KM } from "./i18n/km";
+import { KM_ASSISTANT } from "./i18n/km-assistant";
 import { KM_AUTOPILOT } from "./i18n/km-autopilot";
 import { KM_BUILD_SERVER } from "./i18n/km-builds";
 
@@ -37,9 +38,9 @@ type Template = { re: RegExp; names: string[]; km: string };
 let templates: Template[] | null = null;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The server-sentence template (KM_BUILD_SERVER, KM_AUTOPILOT) whose English matches `en`: its Khmer, and the values it filled in (numbers in Khmer digits). */
+/** The server-sentence template (KM_BUILD_SERVER, KM_AUTOPILOT, KM_ASSISTANT) whose English matches `en`: its Khmer, and the values it filled in (numbers in Khmer digits). */
 function matchTemplate(en: string): [string, Vars] | null {
-  templates ??= Object.entries({ ...KM_BUILD_SERVER, ...KM_AUTOPILOT }).filter(([k, v]) => v && /\{\w+\}/.test(k)).map(([k, km]) => {
+  templates ??= Object.entries({ ...KM_BUILD_SERVER, ...KM_AUTOPILOT, ...KM_ASSISTANT }).filter(([k, v]) => v && /\{\w+\}/.test(k)).map(([k, km]) => {
     const names: string[] = [];
     const re = k.split(/(\{\w+\})/).map((part) => {
       const m = /^\{(\w+)\}$/.exec(part);
