@@ -69,6 +69,7 @@ describe("Auto brain on the simple form", () => {
     const auto = calls.find((c) => c.url === "/api/runs/estimate" && c.body?.model_id === "auto");
     expect(auto?.body).toMatchObject({ dataset_id: DATASET.id, model_id: "auto", max_spend_usd: 5 });
     const bar = screen.getByTestId("cost-bar");
+    fireEvent.click(within(bar).getByRole("button", { name: "Show technical details" }));
     expect(bar).toHaveTextContent(DECISION.explanations[0]);
     expect(bar).toHaveTextContent(DECISION.stepped_down[0]);
     expect(bar).toHaveTextContent(ESTIMATE.explanations[0]);

@@ -19,11 +19,11 @@ export function RunCard({ run }: { run: RunSummary }) {
       <Card className="flex flex-col gap-3 transition-shadow group-hover:shadow-md">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <Link href={`/runs/${run.id}`}
+            <Link href={`/runs/${run.id}`} title={run.name}
               className="truncate text-[15px] font-semibold text-neutral-900 outline-none after:absolute after:inset-0 after:rounded-[15px] focus-visible:underline">
               {run.name}
             </Link>
-            <p className="truncate text-xs text-neutral-500">
+            <p className="truncate text-xs text-neutral-500" title={`${run.owner_name} · ${t(run.model_label)} · ${when}`}>
               {t("{owner} · {model} · {when}", { owner: run.owner_name, model: t(run.model_label), when })}
             </p>
           </div>

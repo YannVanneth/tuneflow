@@ -14,7 +14,9 @@ describe("new-run cost bar", () => {
     expect(screen.getByTestId("cost-bar")).toHaveTextContent("Estimated $0.32");
     expect(screen.getByTestId("cost-bar")).toHaveTextContent("about 45 min");
     expect(screen.getByTestId("cost-bar")).toHaveTextContent("Your remaining budget $18.20");
-    // The plain reasons appear as chips.
+    // The plain reasons wait behind technical details, so the bar stays short.
+    expect(screen.queryByText(/cheapest machine with enough memory/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show technical details" }));
     expect(screen.getByText(/cheapest machine with enough memory/)).toBeInTheDocument();
     const start = screen.getByRole("button", { name: "Start training ($0.32)" });
     expect(start).toBeEnabled();
