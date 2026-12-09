@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+/* Light mode only (CLAUDE.md rule 4): no dark variants or theme toggle. Design system: .claude/skills/khmer-ui/SKILL.md */
+
+/* Noto Sans Khmer is bundled (public/fonts, SIL Open Font License) and limited to Khmer letters; the rest keeps the
+   system font. */
+@font-face {
+  font-family: "Noto Sans Khmer";
+  src: url("/fonts/NotoSansKhmer-Regular.ttf") format("truetype");
+  font-weight: 100 549;
+  font-display: swap;
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC;
+}
+@font-face {
+  font-family: "Noto Sans Khmer";
+  src: url("/fonts/NotoSansKhmer-Bold.ttf") format("truetype");
+  font-weight: 550 900;
+  font-display: swap;
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC;
+}
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Khmer", sans-serif;
+  --font-khmer: "Noto Sans Khmer", "Khmer OS", "Khmer OS System", sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --color-brand-50: #fff1f1;
+  --color-brand-100: #ffe0df;
+  --color-brand-300: #fda4a0;
+  --color-brand-400: #f9716a;
+  --color-brand-500: #ef4b42;
+  --color-brand-600: #d42f26;
+  --color-brand-700: #b3261e;
+  --color-brand-900: #6b1712;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-slide: slide 1.3s ease-in-out infinite;
+  @keyframes shimmer { 50% { opacity: .35; } }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+}
+
+@layer base {
+  html, body { height: 100%; }
+  html { font-size: 15px; } /* the base every rem size is measured from: a compact, even scale */
+  body {
+    @apply bg-neutral-50 text-neutral-900 antialiased;
+  }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-sky-500; }
+  ::selection { @apply bg-brand-500/30; }
+}
+
+/* Hide scrollbars while keeping scrolling functional */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+.scroll-thin { scrollbar-width: none; }
+
+/* Range inputs, checkboxes and radios in the brand colour */
+input[type="range"] { accent-color: var(--color-brand-500); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand-500); }
+
+/* Grow textareas with their content where supported */
+.field-sizing-content { field-sizing: content; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shimmer, .animate-slide { animation: none; }
+}
+
+/* Khmer: its letters first, a little more room between lines for the subscripts and vowels above and below */
+html[lang="km"] body { font-family: "Noto Sans Khmer", "Khmer OS System", var(--font-sans); }
+html[lang="km"] :where(p, li, label, span, button, a, h1, h2, h3, h4, td, th, dd, dt) { line-height: 1.6; }
