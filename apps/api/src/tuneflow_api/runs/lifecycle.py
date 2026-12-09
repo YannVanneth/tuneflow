@@ -42,6 +42,7 @@ from tuneflow_api.models import (
     Artifact,
     Dataset,
     Instance,
+    PlaygroundSession,
     Run,
     RunCharge,
     RunEvent,
@@ -152,8 +153,19 @@ def spend_at(run: Run, at: datetime, fixed: float = 0.0) -> float:
 
 
 def gpu_still_rented(db: Session) -> bool:
-    """True while any machine this app rented is not known to be destroyed."""
-    return db.scalars(select(Instance.id).where(Instance.status.in_(LIVE_INSTANCE))).first() is not None
+    """True while any machine this app rented (training run or GPU playground) is not known to be destroyed."""
+    if db.scalars(select(Instance.id).where(Instance.status.in_(LIVE_INSTANCE))).first() is not None:
+        return True
+    return (
+        db.scalars(
+            select(PlaygroundSession.id).where(
+                PlaygroundSession.mode == "gpu",
+                PlaygroundSession.status.in_(("starting", "ready", "destroy_failed")),
+                PlaygroundSession.vast_instance_id.is_not(None),
+            )
+        ).first()
+        is not None
+    )
 
 
 # --- ending a run ----------------------------------------------------------------------------------
@@ -644,6 +656,21 @@ async def orphan_sweep(db: Session, vast: VastClient | None, *, install_id: str)
         inst.status, inst.destroyed_at = "destroyed", _now()
         db.commit()
 
+    for pg in db.scalars(
+        select(PlaygroundSession).where(
+            PlaygroundSession.mode == "gpu",
+            PlaygroundSession.status == "destroy_failed",
+            PlaygroundSession.vast_instance_id.is_not(None),
+        )
+    ).all():
+        try:
+            await vast.destroy_instance(pg.vast_instance_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("retrying destroy of playground %s (%s) failed again: %s", pg.id, pg.vast_instance_id, exc)
+            continue
+        pg.status, pg.stopped_at = "stopped", _now()
+        db.commit()
+
     try:
         live = await vast.list_instances()
     except VastError as exc:
@@ -654,6 +681,29 @@ async def orphan_sweep(db: Session, vast: VastClient | None, *, install_id: str)
         run_id = run_id_in_label(db, info.label, install_id)
         if run_id is None:
             continue  # not ours
+        if run_id.startswith("pg_"):
+            pg = db.get(PlaygroundSession, run_id)
+            owned_pg = (
+                pg is not None
+                and pg.mode == "gpu"
+                and pg.status in ("starting", "ready")
+                and pg.vast_instance_id == info.id
+            )
+            if owned_pg:
+                continue
+            try:
+                await vast.destroy_instance(info.id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("orphan sweep could not destroy playground %s: %s", info.id, exc)
+                if pg is not None:
+                    pg.status = "destroy_failed"
+                    db.commit()
+                continue
+            log.info("orphan sweep destroyed playground instance %s (%s)", info.id, info.label)
+            if pg is not None and pg.status in ("starting", "ready", "destroy_failed"):
+                pg.status, pg.stopped_at = "stopped", _now()
+                db.commit()
+            continue
         run = db.get(Run, run_id)
         if run is not None and run.status == "provisioning":
             continue  # start_run may be between renting and recording it

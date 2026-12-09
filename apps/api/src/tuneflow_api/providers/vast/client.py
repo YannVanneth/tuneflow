@@ -230,9 +230,32 @@ def _offer(x: Any, *, interruptible: bool = False) -> Offer | None:
         return None
 
 
+def _ports(raw: Any) -> dict[str, int] | None:
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, int] = {}
+    for key, entries in raw.items():
+        if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+            hp = entries[0].get("HostPort")
+            if hp is not None:
+                try:
+                    out[str(key)] = int(hp)
+                except (TypeError, ValueError):
+                    pass
+    return out or None
+
+
 def _instance(x: Any) -> InstanceInfo | None:
     if not isinstance(x, dict) or x.get("id") is None:
         return None
     status = x.get("actual_status")
     state: InstanceState = "loading" if status is None else _STATE.get(str(status).lower(), "unknown")
-    return InstanceInfo(id=int(x["id"]), label=str(x.get("label") or ""), state=state, dph_usd=_num(x.get("dph_total")))
+    ip = x.get("public_ipaddr")
+    return InstanceInfo(
+        id=int(x["id"]),
+        label=str(x.get("label") or ""),
+        state=state,
+        dph_usd=_num(x.get("dph_total")),
+        public_ip=str(ip).strip() if ip else None,
+        ports=_ports(x.get("ports")),
+    )

@@ -190,6 +190,9 @@ async def watchdog(ctx: dict) -> None:
 
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
         await lifecycle.watchdog(db, vast, enqueue=enqueue)
+        from tuneflow_api.playground.service import playground_watchdog
+
+        await playground_watchdog(db, vast)
 
 
 async def orphan_sweep(ctx: dict) -> None:

@@ -14,7 +14,14 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from tuneflow_api.models import BuildBudgetHold, DatasetBuild, LlmSpend, Run, User
+from tuneflow_api.models import (
+    BuildBudgetHold,
+    DatasetBuild,
+    LlmSpend,
+    PlaygroundSession,
+    Run,
+    User,
+)
 from tuneflow_api.runs.schemas import ACTIVE_PHASES
 
 
@@ -50,9 +57,25 @@ def record_llm_spend(db: Session, user_id: int, build_id: str | None, usd: float
         db.add(LlmSpend(user_id=user_id, build_id=build_id, usd=usd))
 
 
+def playground_spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
+    """GPU playground spend of this person's sessions created since the 1st of this month (UTC)."""
+    total = db.scalar(
+        select(func.coalesce(func.sum(PlaygroundSession.spent_usd), 0.0)).where(
+            PlaygroundSession.user_id == user_id,
+            PlaygroundSession.mode == "gpu",
+            PlaygroundSession.created_at >= month_start(now),
+        )
+    )
+    return float(total or 0.0)
+
+
 def spent_this_month(db: Session, user_id: int, now: datetime | None = None) -> float:
-    """GPU and AI spend together."""
-    return gpu_spent_this_month(db, user_id, now) + llm_spent_this_month(db, user_id, now)
+    """GPU runs, GPU playground and AI spend together."""
+    return (
+        gpu_spent_this_month(db, user_id, now)
+        + llm_spent_this_month(db, user_id, now)
+        + playground_spent_this_month(db, user_id, now)
+    )
 
 
 def remaining_budget_usd(db: Session, user: User, now: datetime | None = None) -> float:
@@ -77,7 +100,22 @@ def reserved_usd(db: Session, user_id: int, *, exclude_run_id: str | None = None
     for build_id, usd, since in holds:
         # Only what this try has spent since its hold began; earlier tries' spend is already counted as spent.
         held += max(0.0, usd - build_spent_since(db, build_id, since))
-    return runs + held
+    pg_held = max(
+        0.0,
+        float(
+            db.scalar(
+                select(
+                    func.coalesce(func.sum(PlaygroundSession.max_cost_usd - PlaygroundSession.spent_usd), 0.0)
+                ).where(
+                    PlaygroundSession.user_id == user_id,
+                    PlaygroundSession.mode == "gpu",
+                    PlaygroundSession.status.in_(("starting", "ready")),
+                )
+            )
+            or 0.0
+        ),
+    )
+    return runs + held + pg_held
 
 
 def build_spent_since(db: Session, build_id: str, since: datetime) -> float:
