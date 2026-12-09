@@ -1,9 +1,11 @@
-"""Every plain sentence the API sends about making examples, and every Autopilot sentence, that the web shows to people. The web needs Khmer
+"""Every plain sentence the API sends about making examples, every Autopilot sentence, every problem a project
+check or Start can report, and the canvas's step and goal text, that the web shows to people. The web needs Khmer
 for each one (apps/web/tests/unit/server-strings-khmer.test.ts reads the list this keeps up to date).
 
-Templates use {name} placeholders; the web matches the filled-in sentence against them. After changing a
-sentence, run `TF_WRITE_SERVER_STRINGS=1 uv run pytest tests/test_server_strings.py` and add its Khmer to
-apps/web/lib/i18n/km-builds.ts (Autopilot sentences: km-autopilot.ts).
+Templates use {name} placeholders; the web matches the filled-in sentence against them (so a number in a sentence
+is a placeholder, and the money sign stays outside it: "${usd}"). After changing a sentence, run
+`TF_WRITE_SERVER_STRINGS=1 uv run pytest tests/test_server_strings.py` and add its Khmer to
+apps/web/lib/i18n/km-builds.ts (Autopilot, project and canvas sentences: km-autopilot.ts).
 """
 
 import json
@@ -14,9 +16,84 @@ from tuneflow_api.autopilot.rules import SENTENCES
 from tuneflow_api.builds.errors import BUILD_ERRORS
 from tuneflow_api.builds.estimate import EXPLAIN
 from tuneflow_api.builds.export import TOO_FEW
+from tuneflow_api.estimator import service as estimator
+from tuneflow_api.estimator.catalog import MODELS
+from tuneflow_api.hf_repos import BAD_NAME, NOT_MADE_HERE, TAKEN_HERE, TOKEN_REFUSED, UNREACHABLE
 from tuneflow_api.routers import build_examples, builds
+from tuneflow_api.routers import workflows as workflow_routes
+from tuneflow_api.runs import create
+from tuneflow_api.runs.errors import describe
+from tuneflow_api.workflows import check, compile, validate
+from tuneflow_api.workflows.registry import NODE_TYPES, TEMPLATES
 
 LIST = Path(__file__).resolve().parents[2] / "web" / "tests" / "fixtures" / "server-strings.json"
+
+
+A, B = 1111.11, 2222.22  # sample amounts, replaced by placeholders below
+
+
+def template(sentence: str, **names: str) -> str:
+    """`sentence` with each sample value (as printed) replaced by its {name}."""
+    for name, sample in names.items():
+        assert sample in sentence, (sample, sentence)
+        sentence = sentence.replace(sample, "{" + name + "}")
+    return sentence
+
+
+def project_sentences() -> list[str]:
+    """What a project check (problems, fixes, step summaries) and project Start can say."""
+    out = [check.NO_VAST, check.NO_HF_TOKEN, check.DATASET_GONE, check.NEEDS_PAIRS, check.BUDGET_USED_UP,
+           compile.PICK_DATASET, compile.TYPE_REPO, compile.UNKNOWN_MODEL, compile.BAD_ADVANCED,
+           validate.BROKEN, validate.UNKNOWN_SETTING, validate.WRONG_KIND, validate.BAD_LINE,
+           workflow_routes.NOT_FOUND, workflow_routes.NO_PRICE,
+           create.NO_DESTINATION, create.HF_NOT_SET_UP, create.WORKER_DOWN, create.DATASET_NOT_FOUND,
+           create.MODEL_NOT_OFFERED, BAD_NAME, NOT_MADE_HERE, TAKEN_HERE, TOKEN_REFUSED, UNREACHABLE,
+           estimator.UNKNOWN_DATASET, estimator.UNKNOWN_MODEL, estimator.VAST_UNREACHABLE,
+           *(describe(code).message for code in ("vast_not_connected", "no_gpu_available", *estimator.VAST_ERROR_CODES.values())),
+           # Fix labels
+           "Learn facts & answers instead", "Use “Quick”", f"Use the “{check.SMALLEST.label}” brain",
+           template(f"Use {create.money(A)}", usd="1,111.11"),
+           template(f"Allow up to {create.money(A)}", usd="1,111.11"),
+           # Money and numbers
+           template(workflow_routes.price_rose_message(A), usd="1,111.11"),
+           template(check.over_team_limit_message(A), cap="1,111.11"),
+           template(create.over_run_limit_message(A), cap="1,111.11"),
+           template(create.over_budget_left_message(A, B), spend="1,111.11", free="2,222.22"),
+           # Step summaries
+           template(f"{1111:,} examples", n="1,111"),
+           template(f"RTX 4090, up to {create.money(A)}", gpu="RTX 4090", usd="1,111.11")]
+    for fix in ("Pick a smaller brain to make it cheaper.", "A quicker training costs less.",
+                "Let it spend a little more.", "Ask your admin to raise the limit."):
+        out.append(template(check.over_budget_message(A, B, fix), high="1,111.11", cap="2,222.22"))
+    for m in MODELS:
+        out.append(f"Auto: {m.label}")
+    for t in NODE_TYPES:
+        out += [compile.missing_message(t.label), compile.duplicate_message(t.label),
+                compile.not_connected_message(t.label), f"Add “{t.label}”"]
+        for f in t.fields:
+            if f.options is not None:
+                out.append(f"Pick one of the offered choices for “{f.label}”.")
+            if f.kind in ("number", "money") and (f.min is not None or f.max is not None):
+                out.append(compile._range_message(f))
+            if f.key == "lora_rank":
+                out.append(f"“{f.label}” must be a whole number.")
+    return list(dict.fromkeys(out))
+
+
+def registry_text() -> list[str]:
+    """Step, field, option and goal words from GET /api/node-types, GET /api/templates and GET /api/models."""
+    out: list[str] = []
+    for t in NODE_TYPES:
+        out += [t.label, t.help]
+        for f in t.fields:
+            out += [f.label, f.help, f.placeholder, f.unit]
+            for o in f.options or []:
+                out += [o.label, o.hint]
+    for tpl in TEMPLATES:
+        out += [tpl.label, tpl.hint]
+    for m in MODELS:
+        out += [m.label, m.hint]
+    return list(dict.fromkeys(s for s in out if s))
 
 
 def server_strings() -> dict[str, list[str]]:
@@ -28,6 +105,8 @@ def server_strings() -> dict[str, list[str]]:
         "estimate_explanations": list(EXPLAIN.values()),
         "build_routes": sorted(set(routes)),
         "autopilot": list(SENTENCES.values()),
+        "projects": project_sentences(),
+        "canvas_registry": registry_text(),
     }
 
 
@@ -37,4 +116,4 @@ def test_the_list_for_the_web_is_up_to_date():
         LIST.write_text(current, encoding="utf-8")
     assert LIST.read_text(encoding="utf-8") == current, (
         "The sentences changed: run TF_WRITE_SERVER_STRINGS=1 uv run pytest tests/test_server_strings.py, then "
-        "add their Khmer to apps/web/lib/i18n/km-builds.ts")
+        "add their Khmer to apps/web/lib/i18n/km-builds.ts (or km-autopilot.ts)")

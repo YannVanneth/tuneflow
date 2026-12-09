@@ -24,6 +24,8 @@ Enqueue = Callable[[str, str], Awaitable[None]]
 WORKER_DOWN = "The app's background worker isn't reachable right now. Wait a minute and try again."
 NO_DESTINATION = "Choose where to save your trained AI before starting."
 HF_NOT_SET_UP = "Saving to Hugging Face is not set up yet. Ask your admin to connect it in Settings."
+DATASET_NOT_FOUND = "We couldn't find that training file. Upload it again and try once more."
+MODEL_NOT_OFFERED = "That model isn't available. Pick one of the offered models."
 
 
 class RunRefused(Exception):
@@ -39,6 +41,15 @@ def money(usd: float) -> str:
     return f"${usd:,.2f}"
 
 
+def over_run_limit_message(team_cap: float) -> str:
+    return f"The spending limit can be at most {money(team_cap)} for one training. Lower it and try again."
+
+
+def over_budget_left_message(spend: float, available: float) -> str:
+    return (f"This training could spend up to {money(spend)}, but only {money(available)} of your monthly budget "
+            "is free. Lower the spending limit or ask your admin to raise your budget.")
+
+
 async def create_run_for(db: Session, user: User, settings: SettingsService, enqueue: Enqueue, body: NewRun,
                          *, vast: VastClient | None = None) -> Run:
     """Check a new training against every rule and limit, store it with Autopilot's decision and queue it.
@@ -52,9 +63,9 @@ async def create_run_for(db: Session, user: User, settings: SettingsService, enq
         raise RunRefused(400, describe("vast_not_connected").message)
     dataset = db.get(Dataset, body.dataset_id)
     if dataset is None or dataset.user_id != user.id:
-        raise RunRefused(400, "We couldn't find that training file. Upload it again and try once more.")
+        raise RunRefused(400, DATASET_NOT_FOUND)
     if body.model_id != AUTO and get_model(body.model_id) is None:
-        raise RunRefused(400, "That model isn't available. Pick one of the offered models.")
+        raise RunRefused(400, MODEL_NOT_OFFERED)
     # A run that saves nowhere is paid for and then thrown away with the machine. (Demo mode rents and
     # charges nothing, so a demo may run without a destination.)
     if not body.hf_repo and not config.DEMO_GPU:
@@ -64,13 +75,10 @@ async def create_run_for(db: Session, user: User, settings: SettingsService, enq
         raise RunRefused(400, HF_NOT_SET_UP)
     team_cap = float(settings.get("defaults.run_max_spend_usd"))
     if body.max_spend_usd > team_cap + 1e-9:
-        raise RunRefused(400, f"The spending limit can be at most {money(team_cap)} for one training. "
-                                 "Lower it and try again.")
+        raise RunRefused(400, over_run_limit_message(team_cap))
     available = available_budget_usd(db, user)
     if body.max_spend_usd > available + 1e-9:
-        raise RunRefused(400, f"This training could spend up to {money(body.max_spend_usd)}, but only "
-                                 f"{money(available)} of your monthly budget is free. Lower the spending limit "
-                                 "or ask your admin to raise your budget.")
+        raise RunRefused(400, over_budget_left_message(body.max_spend_usd, available))
 
     if body.hf_repo and not config.DEMO_GPU:  # a demo uploads nothing
         # The team token reaches many repositories: never let one person overwrite someone else's.
