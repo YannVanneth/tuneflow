@@ -449,3 +449,33 @@ def test_admin_telegram_settings_route_and_member_denied(client):
     assert me_notif.status_code == 200
     assert me_notif.json()["telegram_configured"] is True
     assert "111:tok" not in me_notif.text
+
+
+def test_webhook_delivery_streams_and_does_not_buffer_huge_body(dns, db, data_dir):
+    from tuneflow_api.notify.channels import send_webhook
+    from tuneflow_api.notify.messages import build_run_message
+
+    user = make_user(db)
+    ds = make_dataset(db, user, data_dir)
+    run = make_run(db, user, ds, status="ready")
+    msg = build_run_message(run, public_url="https://tf.example.com")
+
+    state = {"bytes_read": 0, "closed": False}
+
+    class HugeStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            chunk = b"x" * 65_536
+            for _ in range(100):  # 6.4 MB
+                state["bytes_read"] += len(chunk)
+                yield chunk
+
+        async def aclose(self) -> None:
+            state["closed"] = True
+
+    class HugeTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=HugeStream())
+
+    asyncio.run(send_webhook("https://hooks.example.com/big", msg, transport=HugeTransport()))
+    assert state["bytes_read"] <= 4096
+    assert state["closed"] is True

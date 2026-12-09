@@ -57,6 +57,8 @@ def _bearer(request: Request) -> str | None:
 @router.post("/{run_id}/events")
 async def receive_events(run_id: str, request: Request, db: DbSession, enqueue: EnqueueDep):
     run = _authorized_run(request, db, run_id, _bearer(request), "events")
+    if _past_compare_grace(run):
+        raise HTTPException(409, "This training has already ended.")
     try:
         body = await request.json()
         raw = body["events"]

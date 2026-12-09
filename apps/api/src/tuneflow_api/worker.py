@@ -106,7 +106,7 @@ async def start_run(ctx: dict, run_id: str) -> None:
             log.exception("start_run job for %s crashed", run_id)
             db.rollback()
             run = db.get(Run, run_id)
-            if run is not None and run.status == "queued":
+            if run is not None and run.status in ("queued", "preempted"):
                 lifecycle.finalize(db, run, "failed", "unknown", f"the start job crashed: {type(exc).__name__}")
 
 

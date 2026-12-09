@@ -529,47 +529,69 @@ async def _handle_preemption(
 ) -> None:
     """An interruptible machine was taken back: destroy it, bank its spend, and either schedule a resume
     (up to MAX_PREEMPTIONS times while budget remains) or fail cleanly."""
-    spent = spend_at(run, now, fixed_usd(db, run.id))
-    run.spent_usd = spent
     await teardown(db, vast, run.id)
 
-    prep = db.get(RunPreemption, run.id)
-    if prep is None:
-        prep = RunPreemption(run_id=run.id, preemptions=0, current_interruptible=False, prior_spent_usd=0.0)
-        db.add(prep)
-    prep.prior_spent_usd = spent
-    prep.current_interruptible = False
-    charge = db.get(RunCharge, run.id)
-    if charge is not None:
-        charge.transfer_usd = 0.0
-    run.started_at = None
-    run.gpu_name = None
-    run.dph_usd = None
+    db.refresh(run)
+    if run.status not in RENTED_PHASES or run.cancel_requested:
+        return
 
-    if prep.preemptions >= MAX_PREEMPTIONS:
-        db.commit()
-        finalize(db, run, "failed", "preempt_limit",
-                 f"preempted more than {MAX_PREEMPTIONS} times; instance {inst.vast_id} was {reason}", at=now)
+    spent = spend_at(run, now, fixed_usd(db, run.id))
+    prep = db.get(RunPreemption, run.id)
+    preemptions = prep.preemptions if prep is not None else 0
+
+    if preemptions >= MAX_PREEMPTIONS:
+        if finalize(db, run, "failed", "preempt_limit",
+                    f"preempted more than {MAX_PREEMPTIONS} times; instance {inst.vast_id} was {reason}", at=now) and prep is not None:
+            prep.prior_spent_usd = spent
+            prep.current_interruptible = False
+            db.commit()
         return
 
     user = db.get(User, run.user_id)
     available = available_budget_usd(db, user, exclude_run_id=run.id) if user is not None else 0.0
     if spent >= run.cost_cap_usd - 1e-9:
-        db.commit()
-        finalize(db, run, "failed", "over_run_cap",
-                 f"spent ${spent:.2f} of ${run.cost_cap_usd:.2f} before preemption", at=now)
+        if finalize(db, run, "failed", "over_run_cap",
+                    f"spent ${spent:.2f} of ${run.cost_cap_usd:.2f} before preemption", at=now) and prep is not None:
+            prep.prior_spent_usd = spent
+            prep.current_interruptible = False
+            db.commit()
         return
     if spent >= available - 1e-9:
-        db.commit()
-        finalize(db, run, "failed", "over_monthly_budget",
-                 f"spent ${spent:.2f} of ${available:.2f} remaining monthly budget before preemption", at=now)
+        if finalize(db, run, "failed", "over_monthly_budget",
+                    f"spent ${spent:.2f} of ${available:.2f} remaining monthly budget before preemption", at=now) and prep is not None:
+            prep.prior_spent_usd = spent
+            prep.current_interruptible = False
+            db.commit()
         return
 
+    moved = db.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status.in_(RENTED_PHASES), Run.cancel_requested.is_(False))
+        .values(
+            status="preempted",
+            started_at=None,
+            gpu_name=None,
+            dph_usd=None,
+            spent_usd=spent,
+            last_heartbeat_at=now,
+        )
+    ).rowcount
+    if not moved:
+        db.rollback()
+        return
+
+    if prep is None:
+        prep = RunPreemption(run_id=run.id, preemptions=0, current_interruptible=False, prior_spent_usd=0.0)
+        db.add(prep)
+    prep.prior_spent_usd = spent
+    prep.current_interruptible = False
     prep.preemptions += 1
     prep.preempted_at = now
-    run.status = "preempted"
-    run.last_heartbeat_at = now
+    charge = db.get(RunCharge, run.id)
+    if charge is not None:
+        charge.transfer_usd = 0.0
     db.commit()
+    db.refresh(run)
     log.info("run %s preempted (attempt %d of %d); scheduling resume", run.id, prep.preemptions, MAX_PREEMPTIONS)
     if enqueue is not None:
         try:
@@ -743,8 +765,9 @@ def record_events(db: Session, run: Run, events: list[dict]) -> bool:
     """Store and apply validated runner events (packages/jobspec/events.schema.json), in seq order.
 
     Idempotent per seq: an event already stored is skipped. Heartbeats only refresh last_heartbeat_at
-    and are not stored. Events for a run that already ended are kept for the technical log but never
-    change it. Returns True when this batch ended the run (the caller then has the GPU shut down).
+    and are not stored. Events for a run that already ended are ignored so a former host cannot alter
+    its metrics or grow run_events. Returns True when this batch ended the run (the caller then has
+    the GPU shut down).
     """
     now = _now()
     ended = False
@@ -756,8 +779,9 @@ def record_events(db: Session, run: Run, events: list[dict]) -> bool:
     for event in sorted(events, key=lambda e: e["seq"]):
         kind = event["kind"]
         active = run.status in ACTIVE_PHASES
-        if active:
-            run.last_heartbeat_at = now  # any event is a sign of life
+        if not active:
+            continue
+        run.last_heartbeat_at = now  # any event is a sign of life
         stored_seq = seq_offset + event["seq"]
         if kind == "heartbeat" or stored_seq in seen:
             continue
@@ -765,7 +789,7 @@ def record_events(db: Session, run: Run, events: list[dict]) -> bool:
         data = {k: v for k, v in event.items() if k not in ("run_id", "seq", "ts", "kind")}
         ts = datetime.fromisoformat(event["ts"]) if isinstance(event["ts"], str) else event["ts"]
         db.add(RunEvent(run_id=run.id, seq=stored_seq, kind=kind, ts=aware(ts), data_json=json.dumps(data)))
-        if not active or run.cancel_requested:
+        if run.cancel_requested:
             continue
 
         if kind == "status":

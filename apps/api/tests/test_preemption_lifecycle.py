@@ -260,3 +260,92 @@ def test_ondemand_instance_lost_still_fails_as_gpu_lost(db):
         assert vast.live_ids == []
 
     asyncio.run(go())
+
+
+def test_preemption_race_with_completion_does_not_reopen_or_enqueue(db):
+    async def go():
+        _, _, run = _seed_run(db, allow_interruptible=True, run_id="run_race_done")
+        vast = FakeVast(offers=[make_offer(2, "RTX 4090", 24, dph_usd=0.20, interruptible=True)])
+        enqueued: list[tuple[str, str]] = []
+
+        async def enqueue(fn: str, rid: str) -> None:
+            enqueued.append((fn, rid))
+
+        await lifecycle.start_run(db, vast, run.id, **START_KW)
+        first_id = vast.created[0]["id"]
+        now = datetime.now(UTC)
+        lifecycle.record_events(db, run, [
+            {"run_id": run.id, "seq": 1, "ts": now.isoformat(), "kind": "status", "status": "load_and_train"},
+        ])
+        db.refresh(run)
+        assert run.status == "training"
+
+        # Simulate concurrent runner completion during vast.show_instance().
+        from sqlalchemy import update as sa_update
+
+        orig_show = vast.show_instance
+
+        async def racing_show(vid: int):
+            db.execute(
+                sa_update(Run)
+                .where(Run.id == run.id)
+                .values(status="ready", finished_at=now, progress=1.0, eta_seconds=0)
+                .execution_options(synchronize_session=False)
+            )
+            db.commit()
+            vast.set_state(vid, "exited")
+            return await orig_show(vid)
+
+        vast.show_instance = racing_show  # type: ignore[method-assign]
+        await lifecycle.watchdog(db, vast, now=now + timedelta(minutes=1), enqueue=enqueue)
+
+        db.expire_all()
+        db.refresh(run)
+        assert run.status == "ready"
+        assert enqueued == []
+        assert first_id in vast.destroyed
+
+    asyncio.run(go())
+
+
+def test_preemption_race_with_cancel_does_not_reopen_or_enqueue(db):
+    async def go():
+        _, _, run = _seed_run(db, allow_interruptible=True, run_id="run_race_cancel")
+        vast = FakeVast(offers=[make_offer(2, "RTX 4090", 24, dph_usd=0.20, interruptible=True)])
+        enqueued: list[tuple[str, str]] = []
+
+        async def enqueue(fn: str, rid: str) -> None:
+            enqueued.append((fn, rid))
+
+        await lifecycle.start_run(db, vast, run.id, **START_KW)
+        first_id = vast.created[0]["id"]
+        now = datetime.now(UTC)
+        lifecycle.record_events(db, run, [
+            {"run_id": run.id, "seq": 1, "ts": now.isoformat(), "kind": "status", "status": "load_and_train"},
+        ])
+
+        from sqlalchemy import update as sa_update
+
+        orig_show = vast.show_instance
+
+        async def racing_show(vid: int):
+            db.execute(
+                sa_update(Run)
+                .where(Run.id == run.id)
+                .values(cancel_requested=True)
+                .execution_options(synchronize_session=False)
+            )
+            db.commit()
+            vast.set_state(vid, "exited")
+            return await orig_show(vid)
+
+        vast.show_instance = racing_show  # type: ignore[method-assign]
+        await lifecycle.watchdog(db, vast, now=now + timedelta(minutes=1), enqueue=enqueue)
+
+        db.expire_all()
+        db.refresh(run)
+        assert run.status != "preempted"
+        assert enqueued == []
+        assert first_id in vast.destroyed
+
+    asyncio.run(go())

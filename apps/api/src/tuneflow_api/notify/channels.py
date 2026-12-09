@@ -139,16 +139,19 @@ async def _post_safe_https(
                 request = client.build_request(
                     "POST", target, json=payload, headers=headers, extensions={"sni_hostname": sni}
                 )
-                response = await client.send(request)
+                response = await client.send(request, stream=True)
             except httpx.HTTPError:
                 raise NotifyError("Could not reach that address. Check the URL and try again.") from None
-            if response.is_redirect:
-                location = response.headers.get("location", "")
-                if not location:
-                    raise NotifyError("The address returned an incomplete redirect.")
-                current = urljoin(current, location)
-                continue
-            return response
+            try:
+                if response.is_redirect:
+                    location = response.headers.get("location", "")
+                    if not location:
+                        raise NotifyError("The address returned an incomplete redirect.")
+                    current = urljoin(current, location)
+                    continue
+                return response
+            finally:
+                await response.aclose()
     raise NotifyError("That address redirected too many times.")
 
 
