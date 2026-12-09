@@ -8,6 +8,8 @@ import { defineConfig, devices } from "@playwright/test";
 // The temp dir is chosen once in the main process; workers inherit it through the environment.
 process.env.TF_E2E_DIR ??= mkdtempSync(join(tmpdir(), "tuneflow-e2e-"));
 const dir = process.env.TF_E2E_DIR;
+// The web port can move (TF_E2E_WEB_PORT) so the tests run while the app itself is up on 3000.
+const webPort = process.env.TF_E2E_WEB_PORT ?? "3000";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -17,7 +19,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [["list"]],
-  use: { ...devices["Desktop Chrome"], channel: "chromium", baseURL: "http://localhost:3000", trace: "retain-on-failure" },
+  use: { ...devices["Desktop Chrome"], channel: "chromium", baseURL: `http://localhost:${webPort}`, trace: "retain-on-failure" },
   // Both specs share one install: setup.spec creates the admin and finishes the wizard, admin.spec builds on it.
   projects: [
     { name: "setup", testMatch: /setup\.spec\.ts/ },
@@ -33,8 +35,8 @@ export default defineConfig({
       env: { TUNEFLOW_DATA_DIR: join(dir, "data"), TUNEFLOW_DATABASE_URL: `sqlite:///${join(dir, "e2e.db")}` },
     },
     {
-      command: "bun run dev",
-      url: "http://localhost:3000/",
+      command: `bun run dev --port ${webPort}`,
+      url: `http://localhost:${webPort}/`,
       reuseExistingServer: false,
       timeout: 180_000,
     },

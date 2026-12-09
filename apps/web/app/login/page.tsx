@@ -4,7 +4,7 @@ import { IconArrowRight } from "@tabler/icons-react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, Card, Field, Input } from "@/components/kit";
+import { Button, Card, Field, Input, KmSub } from "@/components/kit";
 import { LangToggle } from "@/components/lang-toggle";
 import { LogoMark } from "@/components/logo";
 import { api, ApiError } from "@/lib/api";
@@ -69,7 +69,7 @@ export default function LoginPage() {
         <div className="flex flex-col items-center gap-3 text-center">
           <LogoMark size={44} />
           <div className="flex flex-col gap-1">
-            <p lang="km" className="font-khmer text-sm text-brand-600">សូមស្វាគមន៍</p>
+            <KmSub as="p" className="text-sm text-brand-600">សូមស្វាគមន៍</KmSub>
             <h1 className="text-xl font-semibold tracking-tight">{t("Sign in to {name}", { name: PRODUCT_NAME })}</h1>
           </div>
         </div>

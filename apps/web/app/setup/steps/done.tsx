@@ -3,7 +3,7 @@
 import { IconArrowRight } from "@tabler/icons-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/kit";
+import { Button, KmSub } from "@/components/kit";
 import { RomduolSprig } from "@/components/romduol";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -25,7 +25,7 @@ export function DoneStep({ onFinish }: { onFinish: () => void }) {
       className="flex flex-col items-center gap-5 py-6 text-center">
       <RomduolSprig className="h-28 w-auto" />
       <div className="flex flex-col gap-1.5">
-        <p lang="km" className="font-khmer text-sm text-brand-600">រួចរាល់ហើយ!</p>
+        <KmSub as="p" className="text-sm text-brand-600">រួចរាល់ហើយ!</KmSub>
         <h1 className="text-xl font-semibold tracking-tight">{t("Your team space is ready")}</h1>
         <p className="max-w-md text-sm text-neutral-500">
           {t("You can change any of these settings later in Admin → Settings, and invite your team from Admin → Team.")}

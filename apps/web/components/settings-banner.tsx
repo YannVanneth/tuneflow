@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { SETTINGS_SAVED_EVENT, type GroupStatus, type Role } from "@/lib/types";
+import { KmSub } from "@/components/kit";
 
 const NEEDED: { group: "vast" | "llm"; message: string; km: string }[] = [
   { group: "vast", message: "Connect Vast.ai to start training", km: "ភ្ជាប់ Vast.ai ដើម្បីចាប់ផ្តើមបង្វឹក" },
@@ -39,7 +40,7 @@ export function SettingsBanner({ role, className }: { role: Role; className?: st
           <IconAlertTriangle size={18} className="shrink-0 text-amber-600" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">{t(n.message)}</span>
-            <span lang="km" className="font-khmer text-[11px] text-amber-800/80">{n.km}</span>
+            <KmSub className="text-[11px] text-amber-800/80">{n.km}</KmSub>
           </span>
           {role === "admin" ? (
             <Link href="/admin/settings" className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-sm ring-1 ring-amber-500/30 hover:bg-amber-100">

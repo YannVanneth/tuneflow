@@ -2,6 +2,7 @@
 // The petals are the flower; the dots and lines are a workflow graph. Change the logo here only: every place that
 // shows the mark uses <LogoMark/>. The favicon (app/icon.svg) draws the same geometry on the same tile.
 
+import { KmSub } from "@/components/kit";
 import { cn } from "@/lib/cn";
 import { PRODUCT_NAME, PRODUCT_NAME_KM } from "@/lib/brand";
 
@@ -46,7 +47,7 @@ export function LogoMark({ size = 32, className }: { size?: number; className?: 
   );
 }
 
-/** The mark with the product name and its Khmer sub-label. */
+/** The mark with the product name (and its Khmer name while the app is in Khmer). */
 export function Logo({ withName = true, size = 32, className }: { withName?: boolean; size?: number; className?: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-2.5", className)}>
@@ -54,7 +55,7 @@ export function Logo({ withName = true, size = 32, className }: { withName?: boo
       {withName && (
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate text-[15px] font-bold text-neutral-900">{PRODUCT_NAME}</span>
-          <span className="truncate font-khmer text-[11px] text-neutral-500">{PRODUCT_NAME_KM}</span>
+          <KmSub className="truncate text-[11px] text-neutral-500">{PRODUCT_NAME_KM}</KmSub>
         </span>
       )}
     </span>
