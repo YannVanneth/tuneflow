@@ -1,7 +1,8 @@
 "use client";
 
 // The price, always in view: a bar stuck to the bottom of the new-training page with the estimate in dollars,
-// how long it takes, the budget left, the plain reasons, any limit that doesn't fit, and the Start button.
+// how long it takes, the budget left, the plain reasons (Autopilot's choices, then the machine's), any limit that
+// doesn't fit, and the Start button.
 
 import { IconAlertTriangle, IconChevronDown, IconCoin, IconPlayerPlayFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -57,8 +58,8 @@ export function CostBar({ onStart, ...state }: CostState & { onStart: () => void
 
         {e && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {e.explanations.map((x) => (
-              <span key={x} className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] text-brand-800">{x}</span>
+            {[...(e.decision?.explanations ?? []), ...(e.decision?.stepped_down ?? []), ...e.explanations].map((x) => (
+              <span key={x} className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] text-brand-800">{t(x)}</span>
             ))}
             <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details}
               className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800">

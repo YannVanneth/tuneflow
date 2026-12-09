@@ -5,7 +5,7 @@ import { ADMIN, signIn } from "./helpers";
 
 // Runs after setup.spec. Every M3 API route is mocked with the shared fixtures; nothing rents a GPU.
 test("upload, choose, see price, start goes to run page", async ({ page }) => {
-  const prices: Record<string, number> = { "llama-3.2-3b": 0.32, "qwen-2.5-7b": 0.61, "qwen-2.5-14b": 1.24 };
+  const prices: Record<string, number> = { auto: 0.32, "llama-3.2-3b": 0.32, "qwen-2.5-7b": 0.61, "qwen-2.5-14b": 1.24 };
   let started: NewRun | null = null;
   await page.route("**/api/models", (r) => r.fulfill({ json: MODELS }));
   await page.route("**/api/datasets", (r) => r.fulfill({ json: DATASET }));
@@ -33,7 +33,8 @@ test("upload, choose, see price, start goes to run page", async ({ page }) => {
   await page.getByLabel("Choose a file").setInputFiles({ name: "support-faq.jsonl", mimeType: "application/jsonl", buffer: Buffer.from('{"messages":[]}\n') });
   await expect(page.getByText("640 conversations, ready")).toBeVisible();
 
-  // Every brain shows its own price; the bar follows the chosen one.
+  // Every brain shows its own price; Auto is chosen at first, and the bar follows the chosen one.
+  await expect(page.getByRole("radio", { name: /Auto/ })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: /Balanced/ })).toContainText("about $0.61");
   await expect(page.getByTestId("cost-bar")).toContainText("Estimated $0.32");
   await expect(page.getByTestId("cost-bar")).toContainText("Your remaining budget $18.20");

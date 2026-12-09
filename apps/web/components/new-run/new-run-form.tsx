@@ -1,11 +1,14 @@
 "use client";
 
 // Start a new training: five numbered steps (file, brain, effort, where to save, budget) above a sticky bar that
+// always shows the price in dollars. The brain starts on Auto: Autopilot picks one that fits the file and the
+// spending limit (the same decision POST /api/runs stores), and its reasons show with the price.
+//
 // always shows the price in dollars. Saving is required: the rented computer is wiped at the end, so a training with
 // nowhere to save would be lost. Start opens a confirm dialog; confirming sends POST /api/runs and opens the run page.
 
 import {
-  IconArrowRight, IconBolt, IconBrain, IconCloudOff, IconCpu, IconFeather, IconRocket, IconScale, IconTarget,
+  IconArrowRight, IconBolt, IconBrain, IconCloudOff, IconCpu, IconFeather, IconRocket, IconScale, IconSparkles, IconTarget,
 } from "@tabler/icons-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,7 +19,7 @@ import { useI18n } from "@/lib/i18n";
 import { parseDollars } from "@/lib/money";
 import { SessionCtx } from "@/lib/session";
 import type { GroupStatus } from "@/lib/types";
-import type { DatasetOut, Effort, Estimate, ModelCard, NewRun, RunDetail } from "@/lib/runs-types";
+import { AUTO, type DatasetOut, type Effort, type Estimate, type ModelCard, type NewRun, type RunDetail } from "@/lib/runs-types";
 import { DemoBanner } from "@/components/runs/demo-banner";
 import { useRunLimits } from "@/components/runs/use-run-limits";
 import { formatDuration, formatUsd } from "./cost";
@@ -60,7 +63,7 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
   const [models, setModels] = useState<ModelCard[] | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [file, setFile] = useState<FileState>({ kind: "empty" });
-  const [modelId, setModelId] = useState<string | null>(null);
+  const [modelId, setModelId] = useState<string>(AUTO);
   const [effort, setEffort] = useState<Effort>("standard");
   const [teamLimit, setTeamLimit] = useState<number | null>(null);
   const [maxSpend, setMaxSpend] = useState(String(FALLBACK_RUN_LIMIT));
@@ -98,7 +101,7 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
 
   useEffect(() => {
     api<ModelCard[]>("/api/models")
-      .then((ms) => { setModels(ms); setModelId((cur) => cur ?? ms[0]?.id ?? null); })
+      .then((ms) => setModels(ms))
       .catch((e) => setModelsError(e instanceof ApiError ? e.message : t("Something went wrong. Please try again.")));
   }, [t]);
 
@@ -116,20 +119,24 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
 
   const datasetId = file.kind === "ready" ? file.dataset.id : null;
 
-  // Price every brain for this file and effort (debounced), so each card can show its own cost.
+  const spend = parseDollars(maxSpend);
+  const spendValue = spend.ok && spend.value != null && spend.value > 0 ? spend.value : null;
+
+  // Price every brain for this file and effort (debounced), so each card can show its own cost. Auto is priced
+  // within the spending limit, since Autopilot fits its choice to it.
   useEffect(() => {
     if (!datasetId || !models?.length) { setEstimates({}); setEstimating(false); return; }
     const mine = ++round.current;
     setEstimating(true);
     const timer = setTimeout(async () => {
-      const results = await Promise.all(models.map(async (m): Promise<[string, ModelEstimate]> => {
+      const ids = [AUTO, ...models.map((m) => m.id)];
+      const results = await Promise.all(ids.map(async (id): Promise<[string, ModelEstimate]> => {
+        const body = { dataset_id: datasetId, model_id: id, effort, ...(id === AUTO && spendValue != null ? { max_spend_usd: spendValue } : {}) };
         try {
-          const estimate = await api<Estimate>("/api/runs/estimate", {
-            method: "POST", body: JSON.stringify({ dataset_id: datasetId, model_id: m.id, effort }),
-          });
-          return [m.id, { estimate }];
+          const estimate = await api<Estimate>("/api/runs/estimate", { method: "POST", body: JSON.stringify(body) });
+          return [id, { estimate }];
         } catch (e) {
-          return [m.id, { error: e instanceof ApiError ? e.message : t("Something went wrong. Please try again.") }];
+          return [id, { error: e instanceof ApiError ? e.message : t("Something went wrong. Please try again.") }];
         }
       }));
       if (mine !== round.current) return;
@@ -137,7 +144,7 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
       setEstimating(false);
     }, ESTIMATE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [datasetId, models, effort, t]);
+  }, [datasetId, models, effort, spendValue, t]);
 
   const onFile = async (f: File) => {
     if (!f.name.toLowerCase().endsWith(".jsonl")) {
@@ -154,8 +161,6 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
     }
   };
 
-  const spend = parseDollars(maxSpend);
-  const spendValue = spend.ok && spend.value != null && spend.value > 0 ? spend.value : null;
   // Until the person types their own, suggest owner/name from the last owner used and the training's name.
   const suggestion = hfOwner && repoName(name) ? `${hfOwner}/${repoName(name)}` : "";
   const hfRepo = (hfTyped ?? suggestion).trim();
@@ -163,12 +168,14 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
   const saveProblem = hfConnected === false ? t("Saving is not set up yet. Ask your admin to connect Hugging Face in Settings.")
     : hfError;
   const saveWait = !hfRepo ? t("Write where to save your trained AI, for example my-team/support-bot.") : null;
-  const current = modelId ? estimates[modelId] : undefined;
+  const current = estimates[modelId];
   const model = models?.find((m) => m.id === modelId);
+  const decided = models?.find((m) => m.id === current?.estimate?.decision?.model_id);
+  const brainLabel = modelId === AUTO ? (decided ? t("Auto: {label}", { label: t(decided.label) }) : t("Auto")) : model ? t(model.label) : "";
   const effortTitle = EFFORTS.find((x) => x.id === effort)?.title ?? "";
 
   const start = async () => {
-    if (!datasetId || !modelId || spendValue == null || !hfRepo || saveProblem) return;
+    if (!datasetId || spendValue == null || !hfRepo || saveProblem) return;
     setStarting(true);
     setStartError(null);
     const body: NewRun = {
@@ -193,17 +200,19 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
         <FileDrop state={file} onFile={onFile} />
       </Step>
 
-      <Step n={2} title="Choose a brain" km="ជ្រើសរើសខួរក្បាល" done={!!model} delay={0.06}
+      <Step n={2} title="Choose a brain" km="ជ្រើសរើសខួរក្បាល" done={modelId === AUTO || !!model} delay={0.06}
         hint={t("Bigger brains give better answers but cost more.")}>
         {modelsError ? <p role="alert" className="text-[13px] font-medium text-red-600">{modelsError}</p>
           : !models ? <div className="flex justify-center py-6 text-brand-600"><Spinner /></div>
           : (
-            <div role="radiogroup" aria-label={t("Choose a brain")} className="grid gap-3 sm:grid-cols-3">
-              {models.map((m, i) => {
+            <div role="radiogroup" aria-label={t("Choose a brain")} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[{ id: AUTO, label: "Auto", hint: "Autopilot picks the brain that fits your data and budget." }, ...models].map((m, i) => {
                 const est = estimates[m.id];
                 return (
                   <ChoiceCard key={m.id} selected={m.id === modelId} onSelect={() => setModelId(m.id)}
-                    icon={MODEL_ICONS[Math.min(i, MODEL_ICONS.length - 1)]} title={m.label} hint={m.hint}
+                    icon={m.id === AUTO ? <IconSparkles /> : MODEL_ICONS[Math.min(i - 1, MODEL_ICONS.length - 1)]}
+                    title={t(m.label)} hint={t(m.hint)}
+                    badge={m.id === AUTO ? <Badge tone="done">{t("Recommended")}</Badge> : undefined}
                     aside={datasetId && (
                       estimating ? <span className="text-xs text-neutral-400">{t("Working out the price…")}</span>
                         : est?.estimate ? <Badge tone="brand">{t("about {usd}", { usd: usd(est.estimate.usd) })}</Badge>
@@ -276,13 +285,13 @@ export function NewRunForm({ datasetId: initialDatasetId }: { datasetId?: string
       />
 
       <Modal open={confirm} onClose={() => !starting && setConfirm(false)} title={t("Start this training?")}>
-        {current?.estimate && model && (
+        {current?.estimate && brainLabel && (
           <div className="flex flex-col gap-4">
             <Field label="Give it a name" km="ដាក់ឈ្មោះ">
               <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
             </Field>
             <dl className="flex flex-col divide-y divide-neutral-100 rounded-xl border border-neutral-200 text-sm">
-              <Row k={t("Brain")} v={model.label} />
+              <Row k={t("Brain")} v={brainLabel} />
               <Row k={t("Effort")} v={t(effortTitle)} />
               <Row k={t("Estimated cost")} v={`${usd(current.estimate.usd)} · ${formatDuration(current.estimate.hours, t, num)}`} strong />
               <Row k={t("Your limit")} v={usd(spendValue ?? 0)} />

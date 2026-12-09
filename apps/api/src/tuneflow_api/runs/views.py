@@ -5,8 +5,18 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tuneflow_api.autopilot import Decision
 from tuneflow_api.estimator.catalog import get_model
-from tuneflow_api.models import Artifact, Dataset, Run, RunEvent, User
+from tuneflow_api.models import (
+    Artifact,
+    Dataset,
+    Run,
+    RunEvent,
+    RunSettings,
+    User,
+    Workflow,
+    WorkflowRun,
+)
 from tuneflow_api.runs.errors import describe
 from tuneflow_api.runs.schemas import (
     ACTIVE_PHASES,
@@ -84,6 +94,9 @@ def _skipped(db: Session, run_id: str) -> list[str]:
 def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
     dataset = db.get(Dataset, run.dataset_id) if run.dataset_id else None
     artifacts = db.scalars(select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.id))
+    link = db.get(WorkflowRun, run.id)
+    project = db.get(Workflow, link.workflow_id) if link else None
+    settings = db.get(RunSettings, run.id)
     return RunDetail(
         **run_summary(db, run).model_dump(),
         stage=run.stage,
@@ -103,6 +116,9 @@ def run_detail(db: Session, run: Run, *, is_admin: bool) -> RunDetail:
         hf_repo=run.hf_repo,
         can_cancel=run.status in ACTIVE_PHASES and not run.cancel_requested,
         skipped=_skipped(db, run.id),
+        project_id=project.id if project else None,
+        project_name=project.name if project else None,
+        decision=Decision.model_validate_json(settings.decision_json) if settings else None,
     )
 
 

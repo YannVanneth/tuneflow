@@ -9,6 +9,7 @@ from typing import Any, BinaryIO
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from tuneflow_api.auth import CurrentUser, DbSession
@@ -203,11 +204,23 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
     return DatasetOut(id=ds.id, filename=ds.filename, format=fmt, n_examples=n_examples, n_tokens=ds.n_tokens)
 
 
+def _out(ds: Dataset) -> DatasetOut:
+    return DatasetOut(id=ds.id, filename=ds.filename, format=ds.format, n_examples=ds.n_examples,
+                      n_tokens=ds.n_tokens)
+
+
+@router.get("", response_model=list[DatasetOut])
+def list_datasets(user: CurrentUser, db: DbSession):
+    """The person's own training files, newest first (the canvas's "Your training data" picker). Admins too see
+    only their own: a training may only use its owner's files."""
+    q = select(Dataset).where(Dataset.user_id == user.id).order_by(Dataset.created_at.desc())
+    return [_out(ds) for ds in db.scalars(q)]
+
+
 @router.get("/{dataset_id}", response_model=DatasetOut)
 def get_dataset(dataset_id: str, user: CurrentUser, db: DbSession):
     """One training file, e.g. to show it as already chosen on the new-training form. Members see their own."""
     ds = db.get(Dataset, dataset_id)
     if ds is None or (user.role != "admin" and ds.user_id != user.id):
         raise HTTPException(404, "That training file could not be found. It may have been deleted.")
-    return DatasetOut(id=ds.id, filename=ds.filename, format=ds.format, n_examples=ds.n_examples,
-                      n_tokens=ds.n_tokens)
+    return _out(ds)

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from tests.helpers_runs import chat_line, setup_admin, upload
+from tests.helpers_runs import add_member, chat_line, login, login_admin, setup_admin, upload
 
 
 def test_upload_detects_chat_format_and_counts(client, data_dir):
@@ -83,3 +83,22 @@ def test_get_dataset_for_the_new_training_form(client):
     assert client.get(f"/api/datasets/{ds['id']}").status_code == 200
     client.post("/api/auth/logout")
     assert client.get(f"/api/datasets/{ds['id']}").status_code == 401
+
+
+def test_list_shows_only_my_own_training_files_newest_first(client):
+    assert client.get("/api/datasets").status_code == 401
+    setup_admin(client)
+    add_member(client, "m@example.com")
+    add_member(client, "n@example.com")
+    admin_file = upload(client, chat_line() + "\n", "admin.jsonl").json()["id"]
+    login(client, "m@example.com")
+    assert client.get("/api/datasets").json() == []
+    first = upload(client, chat_line() + "\n", "first.jsonl").json()
+    second = upload(client, chat_line() + "\n", "second.jsonl").json()
+    r = client.get("/api/datasets")
+    assert r.status_code == 200
+    assert r.json() == [second, first]  # newest first, the same shape as an upload
+    login(client, "n@example.com")
+    assert client.get("/api/datasets").json() == []  # nobody else's files
+    login_admin(client)
+    assert [d["id"] for d in client.get("/api/datasets").json()] == [admin_file]  # admins: their own too
