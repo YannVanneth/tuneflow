@@ -16,7 +16,7 @@ const CATEGORY_NAME: Record<Category, string> = {
   data: "Training data",
   brain: "Brain",
   teach: "Teaching",
-  compute: "GPU & budget",
+  compute: "Budget & computer",
   check: "Quality",
   save: "Saving",
 };

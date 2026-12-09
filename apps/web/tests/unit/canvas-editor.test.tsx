@@ -7,8 +7,8 @@ import type { CheckResult, Graph, NodeTypeId } from "@/lib/workflow-types";
 import { CHECK_OK, CHECK_PROBLEMS, MODELS, NODE_TYPES, TEMPLATES, WORKFLOW } from "../fixtures/workflows";
 
 const DATASETS = [
-  { id: "ds_1", filename: "support-handbook.jsonl", format: "chat", n_examples: 588, n_tokens: 120_000 },
-  { id: "ds_2", filename: "shop-faq.jsonl", format: "chat", n_examples: 120, n_tokens: 30_000 },
+  { id: "ds_1", filename: "support-handbook.jsonl", format: "chat", n_examples: 588, n_tokens: 120_000, created_at: "2026-12-01T09:00:00Z" },
+  { id: "ds_2", filename: "shop-faq.jsonl", format: "chat", n_examples: 120, n_tokens: 30_000, created_at: "2026-12-08T09:00:00Z" },
 ];
 
 function json(body: unknown, status = 200) {
@@ -174,6 +174,10 @@ describe("canvas editor", () => {
     openStep("Your training data");
     const panel = inspector();
     expect(await within(panel).findByRole("radio", { name: /support-handbook\.jsonl/ })).toBeChecked();
+    // Newest first, each with the day it was made.
+    const files = within(panel).getAllByRole("radio").map((r) => r.closest("label")?.textContent ?? "");
+    expect(files[0]).toMatch(/shop-faq\.jsonl.*120 examples · Made Dec 8, 2026/);
+    expect(files[1]).toMatch(/support-handbook\.jsonl/);
     fireEvent.click(within(panel).getByRole("radio", { name: /shop-faq\.jsonl/ }));
     expect(nodeOf(last(), "data").config.dataset_id).toBe("ds_2");
     // Making examples from documents is the main way, and it comes back to this project.

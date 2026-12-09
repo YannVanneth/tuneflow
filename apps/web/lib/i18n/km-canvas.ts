@@ -15,7 +15,7 @@ export const KM_CANVAS: Record<string, string> = {
   "Already on your canvas. A project needs only one.": "មាននៅលើផ្ទាំងរួចហើយ។ គម្រោងមួយត្រូវការតែមួយប៉ុណ្ណោះ។",
   "Training data": "ទិន្នន័យបង្វឹក",
   Teaching: "ការបង្រៀន",
-  "GPU & budget": "GPU និងថវិកា",
+  "Budget & computer": "ថវិកា និងកុំព្យូទ័រ",
   Quality: "គុណភាព",
   Saving: "ការរក្សាទុក",
 

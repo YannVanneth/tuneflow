@@ -259,7 +259,7 @@ function ModelField({ field, value, onChange, disabled, error }: FieldInputProps
 }
 
 function DatasetField({ field, value, onChange, disabled, error }: FieldInputProps) {
-  const { t, num } = useI18n();
+  const { t, num, lang } = useI18n();
   const name = useId();
   const labelId = useId();
   const uploadId = useId();
@@ -273,7 +273,9 @@ function DatasetField({ field, value, onChange, disabled, error }: FieldInputPro
   useEffect(() => {
     let alive = true;
     api<DatasetOut[]>("/api/datasets")
-      .then((list) => alive && setFiles(Array.isArray(list) ? list : []))
+      // Newest first, so a file just made is at the top.
+      .then((list) => alive && setFiles(Array.isArray(list)
+        ? [...list].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")) : []))
       .catch(() => alive && setFiles([]));
     return () => { alive = false; };
   }, []);
@@ -311,7 +313,10 @@ function DatasetField({ field, value, onChange, disabled, error }: FieldInputPro
         {files?.length === 0 && <span className="px-1 text-xs text-neutral-500">{t("You don't have a training file yet.")}</span>}
         {files?.map((f) => (
           <ChoiceCard key={f.id} name={name} checked={selected === f.id} disabled={disabled} onSelect={() => onChange(f.id)}
-            title={f.filename} hint={t("{n} examples", { n: num(f.n_examples.toLocaleString("en-US")) })} />
+            title={f.filename} hint={[
+              t("{n} examples", { n: num(f.n_examples.toLocaleString("en-US")) }),
+              f.created_at ? t("Made {date}", { date: new Date(f.created_at).toLocaleDateString(lang === "km" ? "km-KH" : "en-US", { day: "numeric", month: "short", year: "numeric" }) }) : null,
+            ].filter(Boolean).join(" · ")} />
         ))}
       </div>
       {!disabled && (
