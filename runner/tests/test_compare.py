@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 
 from tuneflow_runner.interfaces import PreparedData, RunContext, RunnerError
 from tuneflow_runner.jobspec import JobSpec
-from tuneflow_runner.stages.compare import compare
+from tuneflow_runner.stages.compare import compare, compare_url, post_compare_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "packages/jobspec/examples/qlora-sft.json"
@@ -124,3 +126,99 @@ def test_compare_works_with_a_relative_workdir(tmp_path, monkeypatch):
     compare(ctx)
     [artifact] = [e for e in ctx.reporter.events if e[0] == "artifact"]
     assert artifact[2] == (tmp_path / "work/compare/compare.json").as_uri()
+
+
+def test_compare_url_replaces_events_suffix():
+    assert (
+        compare_url("https://tf.example.com/api/runner/runs/run_1/events")
+        == "https://tf.example.com/api/runner/runs/run_1/compare"
+    )
+    assert (
+        compare_url("https://tf.example.com/api/runner/runs/run_1/events/")
+        == "https://tf.example.com/api/runner/runs/run_1/compare"
+    )
+    assert (
+        compare_url("https://tf.example.com/api/runner/callback")
+        == "https://tf.example.com/api/runner/callback/compare"
+    )
+
+
+@respx.mock
+def test_compare_posts_rows_with_bearer_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", "cb_secret_token_123")
+    ctx = make_ctx(tmp_path, (DATA / "questions.jsonl").as_uri())
+    ctx.spec.callback.url = "https://tf.example.com/api/runner/runs/run_1/events"
+    route = respx.post("https://tf.example.com/api/runner/runs/run_1/compare").mock(
+        return_value=httpx.Response(200, json={"ok": True, "count": 2})
+    )
+
+    compare(ctx)
+
+    assert route.call_count == 1
+    req = route.calls[0].request
+    assert req.headers["authorization"] == "Bearer cb_secret_token_123"
+    body = json.loads(req.content)
+    q1, q2 = "What is the capital of Cambodia?", "How do I reset my password?"
+    assert body == {
+        "rows": [
+            {"question": q1, "before": f"before: {q1}", "after": f"after: {q1}"},
+            {"question": q2, "before": f"before: {q2}", "after": f"after: {q2}"},
+        ]
+    }
+
+
+@respx.mock
+def test_compare_post_caps_rows_truncates_and_redacts_before_cut(tmp_path, monkeypatch):
+    secret = "hf_super_secret_token_987654"
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", "cb_secret_token_123")
+    monkeypatch.setenv("TF_HF_TOKEN", secret)
+    ctx = make_ctx(tmp_path, None)
+    ctx.spec.callback.url = "https://tf.example.com/api/runner/runs/run_1/events"
+    route = respx.post("https://tf.example.com/api/runner/runs/run_1/compare").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+
+    # Put the secret straddling the 8,000 char boundary so redaction must run BEFORE truncation.
+    long_before = "A" * 7990 + secret + "Z" * 500
+    long_after = "B" * 9000 + " cb_secret_token_123"
+    rows = [
+        {"question": f"Q{i} {secret}", "before": long_before, "after": long_after}
+        for i in range(250)
+    ]
+
+    post_compare_rows(ctx, rows)
+
+    assert route.call_count == 1
+    sent = json.loads(route.calls[0].request.content)["rows"]
+    assert len(sent) == 200
+    assert secret not in sent[0]["question"]
+    assert "***" in sent[0]["question"]
+    assert len(sent[0]["before"]) == 8000
+    assert secret not in sent[0]["before"]
+    assert sent[0]["before"].startswith("A" * 7990 + "***")
+    assert len(sent[0]["after"]) == 8000
+    assert "cb_secret_token_123" not in sent[0]["after"]
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "effect",
+    [
+        httpx.Response(500, text="boom"),
+        httpx.Response(409, json={"detail": "ended"}),
+        httpx.ConnectError("offline"),
+    ],
+)
+def test_compare_post_failure_logs_and_never_fails_run(tmp_path, monkeypatch, effect):
+    monkeypatch.setenv("TF_CALLBACK_TOKEN", "cb_secret_token_123")
+    ctx = make_ctx(tmp_path, (DATA / "questions.jsonl").as_uri())
+    ctx.spec.callback.url = "https://tf.example.com/api/runner/runs/run_1/events"
+    respx.post("https://tf.example.com/api/runner/runs/run_1/compare").mock(side_effect=effect)
+
+    # Must not raise.
+    compare(ctx)
+
+    assert ctx.compare_file is not None and ctx.compare_file.is_file()
+    warnings = [e for e in ctx.reporter.events if e[0] == "log" and e[2] == "warning"]
+    assert warnings, ctx.reporter.events
+    assert "cb_secret_token_123" not in warnings[0][1]

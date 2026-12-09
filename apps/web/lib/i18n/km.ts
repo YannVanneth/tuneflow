@@ -3,6 +3,7 @@ import { KM_ASSISTANT } from "./km-assistant";
 import { KM_AUTOPILOT } from "./km-autopilot";
 import { KM_BUILDS } from "./km-builds";
 import { KM_CANVAS } from "./km-canvas";
+import { KM_COMPARE } from "./km-compare";
 import { KM_NEW_RUN } from "./km-new-run";
 import { KM_NOTIFY } from "./km-notify";
 import { KM_PROJECTS } from "./km-projects";
@@ -15,6 +16,7 @@ export const KM: Record<string, string> = {
   ...KM_BUILDS,
   ...KM_REVIEW,
   ...KM_CANVAS,
+  ...KM_COMPARE,
   ...KM_PROJECTS,
   ...KM_AUTOPILOT,
   ...KM_ASSISTANT,

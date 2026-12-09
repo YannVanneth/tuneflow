@@ -278,3 +278,18 @@ class NotifyPref(Base):
     on_done: Mapped[bool] = mapped_column(Boolean, default=True)
     on_failed: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# --- M6: before/after compare answers and votes -----------------------------------------------------------
+
+
+class RunCompareRow(Base):
+    """One held-out test question answered before and after training, with an optional preference vote."""
+
+    __tablename__ = "run_compare_rows"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    idx: Mapped[int] = mapped_column(Integer, primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    before: Mapped[str] = mapped_column(Text)
+    after: Mapped[str] = mapped_column(Text)
+    vote: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)  # before | after | same

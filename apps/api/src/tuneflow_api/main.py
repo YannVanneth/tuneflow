@@ -14,6 +14,7 @@ from tuneflow_api.routers import (
     auth,
     build_examples,
     builds,
+    compare,
     datasets,
     estimates,
     notifications,
@@ -64,6 +65,7 @@ def create_app(data_dir: Path | None = None, database_url: str | None = None) ->
     app.include_router(datasets.router)
     app.include_router(builds.router)
     app.include_router(runs.router)
+    app.include_router(compare.router)
     app.include_router(runner.router)
     app.include_router(build_examples.router)
     app.include_router(workflows.router)

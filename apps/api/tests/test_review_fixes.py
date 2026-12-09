@@ -200,6 +200,14 @@ SIGNED_IN |= {("GET", "/api/me/notifications"), ("PUT", "/api/me/notifications")
               ("POST", "/api/me/notifications/test")}
 
 
+# M6 before/after compare (ownership and runner auth: test_compare_api.py).
+SIGNED_IN |= {
+    ("POST", "/api/runner/runs/{run_id}/compare"),
+    ("GET", "/api/runs/{run_id}/compare"),
+    ("PUT", "/api/runs/{run_id}/compare/{idx}/vote"),
+}
+
+
 def _routes(app):
     # The OpenAPI document lists exactly the routes the app serves (FastAPI nests included routers).
     for path, ops in app.openapi()["paths"].items():
