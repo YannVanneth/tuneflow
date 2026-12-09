@@ -201,3 +201,13 @@ async def upload_dataset(file: UploadFile, request: Request, user: CurrentUser, 
     db.add(ds)
     db.commit()
     return DatasetOut(id=ds.id, filename=ds.filename, format=fmt, n_examples=n_examples, n_tokens=ds.n_tokens)
+
+
+@router.get("/{dataset_id}", response_model=DatasetOut)
+def get_dataset(dataset_id: str, user: CurrentUser, db: DbSession):
+    """One training file, e.g. to show it as already chosen on the new-training form. Members see their own."""
+    ds = db.get(Dataset, dataset_id)
+    if ds is None or (user.role != "admin" and ds.user_id != user.id):
+        raise HTTPException(404, "That training file could not be found. It may have been deleted.")
+    return DatasetOut(id=ds.id, filename=ds.filename, format=ds.format, n_examples=ds.n_examples,
+                      n_tokens=ds.n_tokens)

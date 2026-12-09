@@ -62,3 +62,24 @@ def test_upload_rejects_broken_json_and_empty_files(client):
 
 def test_upload_needs_sign_in(client):
     assert upload(client, chat_line()).status_code == 401
+
+
+def test_get_dataset_for_the_new_training_form(client):
+    """/runs/new?dataset=<id> shows a file made from documents as already chosen."""
+    from tests.helpers_runs import add_member, login, login_admin
+
+    setup_admin(client)
+    add_member(client, "m@example.com")
+    add_member(client, "other@example.com")
+    login(client, "m@example.com")
+    ds = upload(client, chat_line() + "\n", filename="faq.jsonl").json()
+    r = client.get(f"/api/datasets/{ds['id']}")
+    assert r.status_code == 200 and r.json() == ds
+    assert client.get("/api/datasets/ds_nope").status_code == 404
+    login(client, "other@example.com")
+    r = client.get(f"/api/datasets/{ds['id']}")
+    assert r.status_code == 404 and "could not be found" in r.json()["detail"]
+    login_admin(client)
+    assert client.get(f"/api/datasets/{ds['id']}").status_code == 200
+    client.post("/api/auth/logout")
+    assert client.get(f"/api/datasets/{ds['id']}").status_code == 401
