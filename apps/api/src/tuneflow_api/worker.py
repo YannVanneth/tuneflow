@@ -1,6 +1,6 @@
 """Background worker (arq). Run with: arq tuneflow_api.worker.WorkerSettings
 
-Jobs: start_run, cancel_run, teardown_run (queued by the API). Without a Vast.ai key the jobs and crons
+Jobs: start_run, cancel_run, teardown_run, generate_build (queued by the API). Without a Vast.ai key the jobs and crons
 still run: runs are stopped and every machine that cannot be destroyed is logged loudly each minute. Crons: watchdog every minute and the
 orphan sweep every 5 minutes; together they guarantee every rented GPU is shut down (runs/lifecycle.py).
 The job context carries a session factory, the instance keys and a Vast client factory; tests put a
@@ -33,7 +33,7 @@ async def startup(ctx: dict) -> None:
     if not log.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s"))
-        for name in ("tuneflow_api.worker", "tuneflow_api.runs.lifecycle"):
+        for name in ("tuneflow_api.worker", "tuneflow_api.runs.lifecycle", "tuneflow_api.builds.generate"):
             logging.getLogger(name).addHandler(handler)
             logging.getLogger(name).setLevel(logging.INFO)
     if "session_factory" not in ctx:
@@ -127,6 +127,26 @@ async def teardown_run(ctx: dict, run_id: str) -> None:
         await lifecycle.finish_run(db, vast, run_id)
 
 
+async def generate_build(ctx: dict, build_id: str, plan: dict) -> None:
+    """Make training examples for a build (builds/generate.py) with the connected AI."""
+    from tuneflow_api.builds.estimate import GenPlan
+    from tuneflow_api.builds.generate import run_build
+    from tuneflow_api.llm.factory import get_llm
+    from tuneflow_api.llm.types import LlmError
+    from tuneflow_api.models import DatasetBuild
+
+    async with _session(ctx) as (db, settings):
+        try:
+            llm = ctx["llm_factory"](settings) if "llm_factory" in ctx else get_llm(settings)
+        except LlmError as exc:
+            build = db.get(DatasetBuild, build_id)
+            if build is not None and build.status == "generating":
+                build.status, build.error_code, build.error_detail = "failed", "llm_not_connected", exc.detail
+                db.commit()
+            return
+    await run_build(ctx["session_factory"], build_id, llm, GenPlan.from_dict(plan))
+
+
 async def watchdog(ctx: dict) -> None:
     async with _session(ctx) as (db, settings), _vast(ctx, settings) as vast:
         await lifecycle.watchdog(db, vast)
@@ -139,7 +159,7 @@ async def orphan_sweep(ctx: dict) -> None:
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(config.DEFAULT_REDIS_URL)
-    functions = (start_run, cancel_run, teardown_run)
+    functions = (start_run, cancel_run, teardown_run, generate_build)
     cron_jobs = (
         cron(heartbeat, second=0),  # once a minute
         cron(watchdog, second=30, run_at_startup=True),  # once a minute
