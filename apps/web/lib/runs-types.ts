@@ -111,6 +111,8 @@ export interface RunDetail extends RunSummary {
   metrics: MetricPoint[];
   hf_repo: string | null;
   can_cancel: boolean;
+  /** Parts that could not be made although the run succeeded, e.g. ["export_gguf"]. */
+  skipped: string[];
 }
 
 export interface RunEventOut {

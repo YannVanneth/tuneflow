@@ -30,7 +30,7 @@ export const RUN_TRAINING: RunDetail = {
   ...base, id: "run_a1b2c3", name: "Support bot v1", status: "training", stage: "load_and_train",
   created_at: "2026-12-10T08:00:00Z", started_at: "2026-12-10T08:01:10Z", finished_at: null,
   spent_usd: 0.14, cost_cap_usd: 2, progress: 0.38, eta_seconds: 1500, gpu_name: "RTX 4090", dph_usd: 0.42,
-  failure: null, artifacts: [], can_cancel: true,
+  failure: null, artifacts: [], can_cancel: true, skipped: [],
   metrics: [1, 10, 20, 30, 40, 50, 60].map((step, i) => ({ step, loss: 2.1 - i * 0.22, eval_loss: null })),
 };
 
@@ -38,7 +38,7 @@ export const RUN_READY: RunDetail = {
   ...base, id: "run_d4e5f6", name: "Support bot v0", status: "ready", stage: "upload",
   created_at: "2026-12-09T10:00:00Z", started_at: "2026-12-09T10:01:00Z", finished_at: "2026-12-09T10:48:00Z",
   spent_usd: 0.33, cost_cap_usd: 2, progress: 1, eta_seconds: null, gpu_name: "RTX 4090", dph_usd: 0.42,
-  failure: null, can_cancel: false, hf_repo: "my-team/support-bot",
+  failure: null, can_cancel: false, skipped: [], hf_repo: "my-team/support-bot",
   metrics: [1, 50, 100, 150].map((step, i) => ({ step, loss: 2 - i * 0.4, eval_loss: i === 3 ? 0.9 : null })),
   artifacts: [
     { kind: "gguf", uri: "https://huggingface.co/my-team/support-bot", size_bytes: 2_019_876_543, meta: { quant: "q4_k_m" } },
@@ -50,7 +50,7 @@ export const RUN_FAILED: RunDetail = {
   ...base, id: "run_0f9e8d", name: "Brand voice test", status: "failed", stage: "load_and_train",
   created_at: "2026-12-08T14:00:00Z", started_at: "2026-12-08T14:02:00Z", finished_at: "2026-12-08T14:20:00Z",
   spent_usd: 0.12, cost_cap_usd: 1, progress: 0.2, eta_seconds: null, gpu_name: "RTX 3090", dph_usd: 0.25,
-  can_cancel: false, metrics: [], artifacts: [],
+  can_cancel: false, skipped: [], metrics: [], artifacts: [],
   failure: {
     code: "out_of_memory", title: "The GPU ran out of memory",
     message: "This model and data needed more GPU memory than the rented machine had. Try again with a smaller model or the Quick effort, or raise the spending limit so a bigger GPU can be chosen.",

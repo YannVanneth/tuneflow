@@ -139,6 +139,9 @@ class RunDetail(RunSummary):
     metrics: list[MetricPoint] = []
     hf_repo: str | None = None
     can_cancel: bool
+    # Parts that could not be made although the run succeeded (from the runner's "skipped: ..." message),
+    # e.g. ["export_gguf"]. The run page words them plainly.
+    skipped: list[str] = []
 
 
 class RunEventOut(BaseModel):
