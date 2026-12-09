@@ -182,6 +182,10 @@ SIGNED_IN |= {("GET", "/api/models"), ("POST", "/api/runs/estimate")}  # members
 SIGNED_IN |= {(m, "/api/builds" + p) for m, p in [
     ("POST", ""), ("GET", ""), ("GET", "/{build_id}"), ("DELETE", "/{build_id}"), ("POST", "/{build_id}/sources"),
     ("POST", "/{build_id}/sources/url"), ("DELETE", "/{build_id}/sources/{source_id}")]}
+# ... and price, make, review and export their examples (ownership: test_build_examples_api.py, test_export.py).
+SIGNED_IN |= {(m, "/api/builds/{build_id}" + p) for m, p in [
+    ("GET", "/estimate"), ("POST", "/generate"), ("GET", "/examples"), ("PATCH", "/examples/{example_id}"),
+    ("DELETE", "/examples/{example_id}"), ("POST", "/examples/more"), ("POST", "/export")]}
 
 
 def _routes(app):

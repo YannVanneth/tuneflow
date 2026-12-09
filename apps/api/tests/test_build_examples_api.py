@@ -91,7 +91,7 @@ def test_estimate_needs_text_and_ownership(app, client, member):
     db.commit()
     db.close()
     r = client.get("/api/builds/bld_other/estimate")
-    assert r.status_code == 404 and "couldn't find" in r.json()["detail"]
+    assert r.status_code == 404 and "could not be found" in r.json()["detail"]
     r = client.get("/api/builds/bld_empty/estimate")
     assert r.status_code == 400 and "file" in r.json()["detail"].lower()
     # An admin may look at anyone's.

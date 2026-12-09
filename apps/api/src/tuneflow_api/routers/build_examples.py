@@ -46,7 +46,7 @@ from tuneflow_api.runs.schemas import DatasetOut
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/builds", tags=["builds"])
 
-NOT_FOUND = "We couldn't find that set of examples."
+NOT_FOUND = "That set of examples could not be found."  # as in routers/builds.py
 EXAMPLE_NOT_FOUND = "We couldn't find that example. It may have been deleted."
 NO_TEXT = "Add some files with text first. Their text is still being read, or none could be found."
 BUSY = "Examples are already being made, or were made, for this set. Start a new one to make more."
