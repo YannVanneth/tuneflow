@@ -13,6 +13,7 @@ from tuneflow_api.auth import DbSession
 from tuneflow_api.events import RunnerEvent
 from tuneflow_api.models import Dataset, Run
 from tuneflow_api.routers.runs import EnqueueDep
+from tuneflow_api.runs.jobspec_compiler import questions_path
 from tuneflow_api.runs.lifecycle import record_events
 from tuneflow_api.runs.schemas import ACTIVE_PHASES
 from tuneflow_api.runs.tokens import Purpose, check_run_token
@@ -67,3 +68,14 @@ def download_data(run_id: str, request: Request, db: DbSession, token: str | Non
     if run.status not in ACTIVE_PHASES or dataset is None:
         raise HTTPException(404, "Not found.")
     return FileResponse(dataset.path, media_type="application/jsonl", filename=f"{dataset.id}.jsonl")
+
+
+@router.get("/{run_id}/data/questions")
+def download_questions(run_id: str, request: Request, db: DbSession, token: str | None = None):
+    """The test questions for the before/after compare: same data token and rules as the training file."""
+    run = _authorized_run(request, db, run_id, token, "data")
+    dataset = db.get(Dataset, run.dataset_id) if run.dataset_id else None
+    if run.status not in ACTIVE_PHASES or dataset is None or not questions_path(dataset).is_file():
+        raise HTTPException(404, "Not found.")
+    return FileResponse(questions_path(dataset), media_type="application/jsonl",
+                        filename=f"{dataset.id}.questions.jsonl")
